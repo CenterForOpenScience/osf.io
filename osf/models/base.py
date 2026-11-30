@@ -78,14 +78,17 @@ def reassign_guid(guid):
 
     The ``Guid`` row is repointed (not deleted) so rows that reference it, such as collection
     submissions and metadata records, are kept. Preprints and registrations are not supported,
-    since they have DOIs. After commit the object is reindexed under its new guid and the
-    SHARE records stored under the old guid are deleted.
+    since they have DOIs. Guid references in log params are rewritten (see ``osf.utils.guid_log_rewrite``):
+    the logs of a node and its relatives in this transaction, everything else in a Celery sweep after commit.
+    After commit the object is also reindexed under its new guid and the SHARE records stored under the
+    old guid are deleted.
 
     :param guid: ``Guid`` instance or guid string
     :return: ``(old_id, new_id, referent)``
     """
     from osf.models import AbstractNode, OSFUser
     from api.share.utils import update_share_after_guid_reassign
+    from osf.utils.guid_log_rewrite import rewrite_log_references_in_transaction
     from website.search import search
 
     guid_str = guid._id if isinstance(guid, Guid) else guid
@@ -106,6 +109,8 @@ def reassign_guid(guid):
 
         referent.__dict__.pop('_id', None)
         getattr(referent, '_prefetched_objects_cache', {}).pop('guids', None)
+
+        rewrite_log_references_in_transaction(referent, old_id, new_id)
 
         if isinstance(referent, AbstractNode):
             transaction.on_commit(lambda: search.update_node(referent))

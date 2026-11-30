@@ -174,3 +174,30 @@ class TestRemoveGuidGroup(AdminTestCase):
         admin_codenames = set(Group.objects.get(name='osf_admin').permissions.values_list('codename', flat=True))
         assert 'remove_guid' not in admin_codenames
         assert 'view_guid' not in admin_codenames
+
+
+@override_settings(GUID_REASSIGN_ENABLED=False)
+class TestGuidReassignDisabled(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.node = NodeFactory()
+
+    def test_reassign_is_refused_and_nothing_changes(self):
+        url = reverse('guids:reassign', kwargs={'guid': self.node._id})
+        request = RequestFactory().post(url, {'justification': 'because'})
+        patch_messages(request)
+        request.user = user_in_group('remove_guid')
+
+        response = GuidReassignView.as_view()(request, guid=self.node._id)
+
+        assert response.status_code == 302
+        assert Guid.objects.filter(_id=self.node._id).exists()
+        assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+    def test_detail_page_reports_reassign_as_disabled(self):
+        request = RequestFactory().get(reverse('guids:detail', kwargs={'guid': self.node._id}))
+        request.user = user_in_group('remove_guid')
+
+        response = GuidDetailView.as_view()(request, guid=self.node._id)
+
+        assert response.context_data['reassign_enabled'] is False
