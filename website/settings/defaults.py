@@ -513,14 +513,12 @@ class CeleryConfig:
     task_background_migration_queue = 'background_migration'
 
     task_osf_high_queue = 'OSF_HIGH'
-    task_osf_high_long_queue = 'OSF_HIGH_LONG'
     task_osf_external_queue = 'OSF_EXTERNAL'
     task_osf_short_queue = 'OSF_SHORT'
     task_osf_long_queue = 'OSF_LONG'
     task_osf_default_queue = 'OSF_DEFAULT'
     task_default_queue = task_osf_default_queue
     task_osf_notifications_queue = 'OSF_NOTIFICATIONS'
-    task_osf_low_queue = 'OSF_LOW'  # Reserved until workers consume it.
 
     try:
         from kombu import Queue, Exchange
@@ -627,13 +625,6 @@ class CeleryConfig:
                 Exchange(task_osf_notifications_queue),
                 routing_key=task_osf_notifications_queue,
                 consumer_arguments={'x-priority': 9},
-                max_priority=queue_max_priority,
-            ),
-            Queue(
-                task_osf_low_queue,
-                Exchange(task_osf_low_queue),
-                routing_key=task_osf_low_queue,
-                consumer_arguments={'x-priority': 3},
                 max_priority=queue_max_priority,
             ),
         )
