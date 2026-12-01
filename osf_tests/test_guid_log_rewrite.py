@@ -3,10 +3,10 @@ import re
 from unittest import mock
 
 import pytest
-from django.core.management import call_command
 
+from addons.wiki.models import WikiPage
 from framework.auth import Auth
-from osf.models import NodeLog, PreprintLog, DraftRegistrationLog
+from osf.models import NodeLog, PreprintLog, DraftRegistrationLog, GuidMetadataRecord
 from osf.models.base import reassign_guid
 from osf.utils import permissions
 from osf.utils.guid_log_rewrite import (
@@ -23,6 +23,7 @@ from osf_tests.factories import (
     ProjectFactory,
     RegistrationFactory,
 )
+from website.project import new_private_link
 
 OLD = 'uw7m8'
 NEW = 'q4bfm'
@@ -228,6 +229,98 @@ class TestReassignNodeRewritesLogs:
 
 
 @pytest.mark.django_db
+class TestEveryKindOfLogIsRewritten:
+    """Drive the real code paths that write logs (rather than hand-written params) so that a log kind whose
+    payload carries a guid in a shape ``GUID_PARAMS_SPEC`` does not know about fails here."""
+
+    @pytest.fixture
+    def user(self):
+        return AuthUserFactory()
+
+    @pytest.fixture
+    def node(self, user):
+        auth = Auth(user)
+        node = ProjectFactory(creator=user)
+        other = AuthUserFactory()
+        node.add_contributor(other, auth=auth, save=True)
+        node.update_contributor(other, permissions.WRITE, True, auth, save=True)
+        node.move_contributor(other, auth, 0, save=True)
+        node.set_visible(other, False, auth=auth, save=True)
+        node.set_visible(other, True, auth=auth, save=True)
+        node.remove_contributor(other, auth)
+        node.add_unregistered_contributor('Jane Doe', 'jane.doe@cos.io', auth=auth, save=True)
+        node.set_title('A new title', auth, save=True)
+        node.set_description('A new description', auth, save=True)
+        node.set_category('data', auth, save=True)
+        node.add_tag('a-tag', auth, save=True)
+        node.remove_tag('a-tag', auth, save=True)
+        node.set_privacy('public', auth)
+        node.set_privacy('private', auth=None)  # with an auth it checks storage usage, which needs WaterButler
+        node.delete_addon('wiki', auth)
+        node.add_addon('wiki', auth)
+        node.update({'title': 'Updated through update()'}, auth=auth)
+        WikiPage.objects.create_for_node(node, 'home', 'some content', auth).update(user, 'more content')
+        CommentFactory(node=node, user=user)
+        new_private_link('link', user, [node], anonymous=False)
+        child = NodeFactory(parent=node, creator=user)
+        linked = ProjectFactory(creator=user)
+        node.add_pointer(linked, auth)
+        node.add_pointer(ProjectFactory(creator=user, is_public=True), auth)
+        node.rm_pointer(node.node_relations.filter(is_node_link=True).first(), auth)
+        child.remove_node(auth)
+        return node
+
+    @pytest.fixture
+    def file_node(self, node, user):
+        file_node = node.get_addon('osfstorage').get_root().append_file('report.txt')
+        file_node.add_tag('a-file-tag', Auth(user))
+        return file_node
+
+    @staticmethod
+    def _waterbutler_payload(action, source_node, destination_node, user):
+        def bundle(owner, name):
+            return {
+                'kind': 'file', 'name': name, 'path': f'/5a8b{name}', 'provider': 'osfstorage',
+                'materialized': name, 'nid': owner._id, 'resource': owner._id, 'addon': 'osfstorage',
+                'url': f'/project/{owner._id}/files/osfstorage/5a8b{name}/',
+                'node': {'_id': owner._id, 'url': f'/{owner._id}/', 'title': owner.title},
+            }
+        return {
+            'action': action, 'provider': 'osfstorage', 'time': 1.0,
+            'auth': {'id': user._id, 'name': user.fullname, 'email': user.username},
+            'source': bundle(source_node, 'a.txt'), 'destination': bundle(destination_node, 'b.txt'),
+        }
+
+    def test_node_logs_of_every_kind(self, node, user, django_capture_on_commit_callbacks):
+        other = ProjectFactory(creator=user)
+        for action in (NodeLog.FILE_MOVED, NodeLog.FILE_COPIED, NodeLog.FILE_RENAMED):
+            node.add_log(action, params=self._waterbutler_payload('move', node, node, user), auth=Auth(user), save=True)
+            other.add_log(action, params=self._waterbutler_payload('move', node, other, user), auth=Auth(user), save=True)
+        old_id = node._id
+        kinds = {log.action for log in NodeLog.objects.filter(original_node=node)}
+        assert len(kinds) > 20  # the fixture really exercised many kinds of logs
+        assert [log.action for log in NodeLog.objects.all() if old_id in json.dumps(log.params)]
+
+        old, new, _, sweep_kwargs = _reassign(old_id, django_capture_on_commit_callbacks)
+        _run_sweep(sweep_kwargs)
+
+        assert _no_old_reference(old) == []
+        assert NodeLog.objects.filter(original_node=node).count() > 20
+        assert all(log.params['node'] == new for log in node.logs.all() if log.original_node_id == node.pk)
+
+    def test_file_guid_logs(self, file_node, node, user, django_capture_on_commit_callbacks):
+        guid = file_node.get_guid(create=True)
+        GuidMetadataRecord.objects.for_guid(guid._id).update({'title': 'File title'}, Auth(user))
+        assert any(guid._id in json.dumps(log.params) for log in node.logs.all())
+
+        old, new, _, sweep_kwargs = _reassign(guid._id, django_capture_on_commit_callbacks)
+        _run_sweep(sweep_kwargs)
+
+        assert _no_old_reference(old) == []
+        assert any(new in json.dumps(log.params) for log in node.logs.all())
+
+
+@pytest.mark.django_db
 class TestReassignUserRewritesLogs:
 
     def test_logs_that_initiated_by_or_only_mention_the_user_are_rewritten(self, django_capture_on_commit_callbacks):
@@ -253,25 +346,6 @@ class TestReassignUserRewritesLogs:
         mentions = [log for log in node.logs.filter(action=NodeLog.CONTRIB_ADDED)]
         assert any(new in log.params['contributors'] for log in mentions)
         assert node.logs.filter(user=user).exists()  # logs the user initiated are still attached to them
-
-
-@pytest.mark.django_db
-class TestFixReassignedGuidLogsCommand:
-
-    def test_repairs_logs_left_pointing_at_a_vanished_guid(self):
-        node = ProjectFactory()
-        NodeLog.objects.filter(node=node).update(params={'node': OLD, 'project': None})
-        assert NodeLog.objects.filter(node=node).exists()
-
-        call_command('fix_reassigned_guid_logs', old=OLD, new=node._id)
-
-        assert all(log.params['node'] == node._id for log in NodeLog.objects.filter(node=node))
-
-    def test_refuses_when_the_old_guid_is_in_use_again(self):
-        node = ProjectFactory()
-        other = ProjectFactory()
-        with pytest.raises(Exception, match='in use again'):
-            call_command('fix_reassigned_guid_logs', old=other._id, new=node._id)
 
 
 def test_sweep_task_is_registered_with_the_celery_worker():

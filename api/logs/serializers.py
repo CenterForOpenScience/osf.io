@@ -36,12 +36,8 @@ class NodeLogFileParamsSerializer(RestrictedDictSerializer):
 
     def get_node_title(self, obj):
         user = self.context['request'].user
-        node_data = obj.get('node') or {}
-        node_id = node_data.get('_id')
-        node = (AbstractNode.load(node_id) or Preprint.load(node_id)) if node_id else None
-        if node is None:  # the guid in this old log no longer resolves; never fail the whole log feed over it
-            return 'Private Component'
-        node_title = node_data.get('title') or node.title  # older/hand-written payloads may lack a title
+        node_title = obj['node']['title']
+        node = AbstractNode.load(obj['node']['_id']) or Preprint.load(obj['node']['_id'])
         if not user.is_authenticated:
             if node.is_public:
                 return node_title
@@ -111,29 +107,25 @@ class NodeLogParamsSerializer(RestrictedDictSerializer):
         return None
 
     def get_params_node(self, obj):
-        # A guid that no longer resolves (e.g. logs written before guid reassignment rewrote them) must not
-        # raise: an uncaught DoesNotExist turns the whole log list into a 500.
         node_id = obj.get('node', None)
         if node_id:
-            node = AbstractNode.objects.filter(guids___id=node_id).values('title').first()
-            if node is not None:
-                return {'id': node_id, 'title': node['title']}
+            node = AbstractNode.objects.filter(guids___id=node_id).values('title').get()
+            return {'id': node_id, 'title': node['title']}
         return None
 
     def get_params_project(self, obj):
         project_id = obj.get('project', None)
         if project_id:
-            node = AbstractNode.objects.filter(guids___id=project_id).values('title').first()
-            if node is not None:
-                return {'id': project_id, 'title': node['title']}
+            node = AbstractNode.objects.filter(guids___id=project_id).values('title').get()
+            return {'id': project_id, 'title': node['title']}
         return None
 
     def get_pointer(self, obj):
         user = self.context['request'].user
         pointer = obj.get('pointer', None)
         if pointer:
-            pointer_node = AbstractNode.objects.filter(guids___id=pointer['id'], guids___id__isnull=False).first()
-            if pointer_node is not None and not pointer_node.is_deleted:
+            pointer_node = AbstractNode.objects.get(guids___id=pointer['id'], guids___id__isnull=False)
+            if not pointer_node.is_deleted:
                 if pointer_node.is_public or (user.is_authenticated and pointer_node.has_permission(user, osf_permissions.READ)):
                     pointer['title'] = pointer_node.title
                     return pointer
