@@ -35,6 +35,7 @@ class ProviderSerializer(JSONAPISerializer):
     allow_submissions = ser.BooleanField(read_only=True)
     allow_commenting = ser.BooleanField(read_only=True)
     assets = ser.SerializerMethodField(read_only=True)
+    redirect_url = ser.CharField(read_only=True, allow_null=True)
 
     share_source = ser.CharField(read_only=True)
     share_publish_type = ser.CharField(read_only=True)
