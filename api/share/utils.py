@@ -169,6 +169,7 @@ def _schedule_cedar_record_updates(guid_instance):
     bind=True,
     acks_late=True,
     max_retries=4,
+    autoretry_for=(requests.exceptions.ConnectionError, requests.exceptions.Timeout),
     retry_backoff=True,
     soft_time_limit=settings.SHARE_UPDATE_TASK_SOFT_TIME_LIMIT,
     time_limit=settings.SHARE_UPDATE_TASK_HARD_TIME_LIMIT,

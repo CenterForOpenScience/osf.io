@@ -19,7 +19,7 @@ LOCATION_KEYS = ['service', settings.WATERBUTLER_RESOURCE, 'object']
 def enqueue_update_analytics(node, file, version_idx, action='download'):
     enqueue_postcommit_task(update_analytics_async, (node._id, file._id, version_idx, get_session().session_key, action), {}, celery=True)
 
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def update_analytics_async(node_id, file_id, version_idx, session_key=None, action='download'):
     node, _ = Guid.load_referent(node_id)
     file = BaseFileNode.load(file_id)
