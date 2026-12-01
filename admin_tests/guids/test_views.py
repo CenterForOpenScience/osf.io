@@ -5,10 +5,10 @@ from django.http import Http404
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
 
-from admin.guids.views import GuidDetailView, GuidReassignView, GuidSearchView
+from admin.guids.views import GuidDetailView, GuidReassignView, GuidRedirectUrlView, GuidSearchView
 from osf.migrations import update_admin_permissions
 from osf.models import AdminLogEntry, Guid
-from osf.models.admin_log_entry import REMOVE_GUID
+from osf.models.admin_log_entry import REMOVE_GUID, UPDATE_GUID_REDIRECT_URL
 from osf_tests.factories import AuthUserFactory, NodeFactory
 from tests.base import AdminTestCase
 
@@ -174,3 +174,56 @@ class TestRemoveGuidGroup(AdminTestCase):
         admin_codenames = set(Group.objects.get(name='osf_admin').permissions.values_list('codename', flat=True))
         assert 'remove_guid' not in admin_codenames
         assert 'view_guid' not in admin_codenames
+
+
+class TestGuidRedirectUrlView(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.node = NodeFactory()
+        self.guid = Guid.objects.get(_id=self.node._id)
+        self.url = reverse('guids:redirect_url', kwargs={'guid': self.node._id})
+
+    def _post(self, user, data):
+        request = RequestFactory().post(self.url, data)
+        patch_messages(request)
+        request.user = user
+        return GuidRedirectUrlView.as_view()(request, guid=self.node._id)
+
+    def test_requires_permission(self):
+        with pytest.raises(PermissionDenied):
+            self._post(user_in_group('osf_admin'), {'redirect_url': 'https://example.com/', 'justification': 'x'})
+
+    def test_justification_required_when_changing(self):
+        self._post(user_in_group('remove_guid'), {'redirect_url': 'https://example.com/', 'justification': '  '})
+        self.guid.refresh_from_db()
+        assert self.guid.redirect_url is None
+        assert not AdminLogEntry.objects.filter(action_flag=UPDATE_GUID_REDIRECT_URL).exists()
+
+    def test_update_with_justification_is_logged(self):
+        self._post(user_in_group('remove_guid'), {'redirect_url': 'https://example.com/', 'justification': 'moved'})
+        self.guid.refresh_from_db()
+        assert self.guid.redirect_url == 'https://example.com/'
+        entry = AdminLogEntry.objects.get(action_flag=UPDATE_GUID_REDIRECT_URL)
+        assert 'moved' in entry.change_message
+
+    def test_clear_redirect_url(self):
+        Guid.objects.filter(pk=self.guid.pk).update(redirect_url='https://example.com/')
+        self._post(user_in_group('remove_guid'), {'redirect_url': '', 'justification': 'cleanup'})
+        self.guid.refresh_from_db()
+        assert self.guid.redirect_url is None
+
+    def test_not_available_for_users(self):
+        user = AuthUserFactory()
+        guid = Guid.objects.get(_id=user._id)
+        request = RequestFactory().post('/fake', {'redirect_url': 'https://example.com/', 'justification': 'x'})
+        patch_messages(request)
+        request.user = user_in_group('remove_guid')
+        GuidRedirectUrlView.as_view()(request, guid=user._id)
+        guid.refresh_from_db()
+        assert guid.redirect_url is None
+        assert not AdminLogEntry.objects.filter(action_flag=UPDATE_GUID_REDIRECT_URL).exists()
+
+    def test_invalid_url_rejected(self):
+        self._post(user_in_group('remove_guid'), {'redirect_url': 'not a url', 'justification': 'x'})
+        self.guid.refresh_from_db()
+        assert self.guid.redirect_url is None

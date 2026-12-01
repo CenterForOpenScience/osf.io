@@ -10,9 +10,9 @@ from django.urls import NoReverseMatch, reverse
 from django.views.generic import FormView, TemplateView, View
 
 from admin.base.forms import GuidForm
-from admin.guids.forms import ReassignGuidForm
+from admin.guids.forms import GuidRedirectUrlForm, ReassignGuidForm
 from osf.models import AbstractNode, BaseFileNode, Collection, Guid, OSFUser, Preprint
-from osf.models.admin_log_entry import REMOVE_GUID, update_admin_log
+from osf.models.admin_log_entry import REMOVE_GUID, UPDATE_GUID_REDIRECT_URL, update_admin_log
 from osf.models.base import GuidReassignError, guid_reassign_blocker, reassign_guid
 
 
@@ -42,6 +42,11 @@ def describe_referent(referent):
     if isinstance(referent, Preprint):
         return f'Preprint {referent._id} "{referent.title}"'
     return f'{type(referent).__name__} {referent.pk}'
+
+
+def can_edit_redirect_url(referent):
+    """Redirect urls may only be set on guids of nodes, registrations, preprints and files."""
+    return isinstance(referent, (AbstractNode, Preprint, BaseFileNode))
 
 
 def version_guid_error(guid_str):
@@ -100,6 +105,13 @@ class GuidDetailView(PermissionRequiredMixin, TemplateView):
             'can_reassign': referent is not None and reassign_blocker is None,
             'reassign_enabled': getattr(settings, 'GUID_REASSIGN_ENABLED', False),
             'form': ReassignGuidForm(),
+            'redirect_url': guid.redirect_url,
+            'can_edit_redirect_url': can_edit_redirect_url(referent),
+            'redirect_form': GuidRedirectUrlForm(
+                initial={'redirect_url': guid.redirect_url}, current_redirect_url=guid.redirect_url,
+            ),
+            'content_type': guid.content_type,
+            'creator': guid.referent.creator if hasattr(guid.referent, 'creator') else None,
         })
         return super().get_context_data(**kwargs)
 
@@ -143,3 +155,49 @@ class GuidReassignView(PermissionRequiredMixin, View):
         )
         messages.success(request, f'Guid {old_id} was removed. The object now has guid {new_id}.')
         return redirect(reverse('guids:detail', kwargs={'guid': new_id}))
+
+
+class GuidRedirectUrlView(PermissionRequiredMixin, View):
+    """Set, change or clear the redirect url of a guid. Changes need a justification and are admin-logged."""
+    permission_required = 'osf.remove_guid'
+    raise_exception = True
+    http_method_names = ['post']
+
+    def post(self, request, *args, **kwargs):
+        guid_str = self.kwargs['guid']
+        detail_url = reverse('guids:detail', kwargs={'guid': guid_str})
+        with transaction.atomic():
+            guid = Guid.objects.select_for_update().filter(_id=guid_str).first()
+            if guid is None:
+                raise Http404(f'Guid not found: {guid_str}')
+            if not can_edit_redirect_url(guid.referent):
+                messages.error(request, 'Redirect URLs can only be set for nodes, registrations, preprints and files.')
+                return redirect(detail_url)
+            old_url = guid.redirect_url or None
+            form = GuidRedirectUrlForm(request.POST, current_redirect_url=old_url)
+            if not form.is_valid():
+                for errors in form.errors.values():
+                    for error in errors:
+                        messages.error(request, error)
+                return redirect(detail_url)
+            new_url = form.cleaned_data['redirect_url']
+            if not form.changed:
+                messages.info(request, 'The redirect URL was not changed.')
+                return redirect(detail_url)
+            justification = form.cleaned_data['justification']
+            guid.redirect_url = new_url
+            guid.save(update_fields=['redirect_url', 'modified'])
+            update_admin_log(
+                user_id=request.user.id,
+                object_id=guid._id,
+                object_repr='Guid',
+                message=f'{justification} (old redirect_url={old_url}, new redirect_url={new_url})',
+                action_flag=UPDATE_GUID_REDIRECT_URL,
+            )
+        logger.warning(
+            'Admin guid redirect url change: guid=%s old_redirect_url=%s new_redirect_url=%s '
+            'admin_user_pk=%s admin_user_guid=%s justification=%s',
+            guid._id, old_url, new_url, request.user.id, getattr(request.user, '_id', None), justification,
+        )
+        messages.success(request, f'Redirect URL of guid {guid._id} was updated.')
+        return redirect(detail_url)

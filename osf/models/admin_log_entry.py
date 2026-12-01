@@ -56,6 +56,7 @@ def external_identity_connected_log_message(provider, external_id):
 
 # 102-109 reserved for file actions
 REMOVE_GUID = 110
+UPDATE_GUID_REDIRECT_URL = 111
 
 def update_admin_log(user_id, object_id, object_repr, message, action_flag=UNKNOWN):
     AdminLogEntry.objects.log_action(
