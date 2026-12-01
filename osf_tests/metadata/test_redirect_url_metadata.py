@@ -2,7 +2,7 @@ import json
 import pytest
 
 from api_tests.utils import create_test_file
-from osf.metadata.rdfutils import OSF, OSFIO
+from osf.metadata.rdfutils import OSFIO
 from osf.metadata.tools import pls_gather_metadata_as_dict, pls_gather_metadata_file
 from osf.models import AbstractNode
 from osf.models.base import coerce_guid
@@ -10,7 +10,7 @@ from osf_tests import factories
 from tests.base import OsfTestCase
 
 REDIRECT_URL = 'https://example.com/new-home'
-RELATION = str(OSF.redirectUrl)
+RELATION = 'is_replaced_by'
 
 
 def set_redirect_url(osf_item):
