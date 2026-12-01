@@ -351,7 +351,7 @@ def update_user_async(self, user_id, index=None):
     try:
         update_user(user, index)
     except Exception as exc:
-        self.retry(exc)
+        raise self.retry(exc=exc)
 
 def serialize_node(node, category):
     parent_id = node.parent_id
@@ -604,7 +604,7 @@ def serialize_contributors(node):
 bulk_update_contributors = functools.partial(bulk_update_nodes, serialize_contributors)
 
 
-@celery_app.task(bind=True, max_retries=5, default_retry_delay=60)
+@celery_app.task(bind=True)
 def update_contributors_async(self, user_id):
     OSFUser = apps.get_model('osf.OSFUser')
     user = OSFUser.objects.get(id=user_id)

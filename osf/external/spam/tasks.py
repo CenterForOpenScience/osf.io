@@ -214,7 +214,7 @@ def check_resource_with_spam_services(resource, content, author, author_email, r
 
 
 @run_postcommit(once_per_request=False, celery=True)
-@celery_app.task(ignore_results=False, max_retries=5, default_retry_delay=60)
+@celery_app.task(ignore_results=False)
 def check_resource_for_spam_postcommit(guid, content, author, author_email, request_headers):
     from osf.models import Guid, OSFUser, Registration
 
@@ -259,7 +259,7 @@ def check_resource_for_spam_postcommit(guid, content, author, author_email, requ
         resource.check_spam_user(user, domains=list(spammy_domains))
 
 
-@celery_app.task(ignore_results=False, max_retries=5, default_retry_delay=60)
+@celery_app.task(ignore_results=False)
 def check_resource_for_domains_async(guid, content):
     from osf.models import Guid
 

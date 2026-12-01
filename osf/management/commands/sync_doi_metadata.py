@@ -24,15 +24,17 @@ def sync_identifier_doi(self, identifier_id):
         identifier.referent.request_identifier_update('doi')
         identifier.save()
         logger.info(f'Doi update for {identifier.value} complete')
+    except Identifier.DoesNotExist:
+        logger.warning(f'Identifier {identifier_id} not found, skipping DOI sync')
     except CrossRefUnavailableError as err:
-        logger.warning(f'CrossRef is unavailable during sync of {identifier.value} DOI. Error: {err.error}')
+        logger.warning(f'CrossRef is unavailable during sync of identifier {identifier_id} DOI. Error: {err.error}')
         self.retry(countdown=CROSSREF_UNAVAILABLE_DELAY)
     except Exception as err:
-        logger.warning(f'[{err.__class__.__name__}] Doi update for {identifier.value} failed because of error: {err}')
+        logger.warning(f'[{err.__class__.__name__}] Doi update for identifier {identifier_id} failed because of error: {err}')
         self.retry()
 
 
-@app.task(name='osf.management.commands.sync_doi_metadata_command', max_retries=5, default_retry_delay=RATE_LIMIT_RETRY_DELAY)
+@app.task(name='osf.management.commands.sync_doi_metadata_command')
 def sync_doi_metadata(modified_date, batch_size=100, dry_run=True, sync_private=False, rate_limit=100, missing_preprint_dois_only=False):
     identifiers = Identifier.objects.filter(
         category='doi',
@@ -65,7 +67,7 @@ def sync_doi_metadata(modified_date, batch_size=100, dry_run=True, sync_private=
             sync_identifier_doi.apply_async(kwargs={'identifier_id': identifier.id})
 
 
-@app.task(name='osf.management.commands.sync_preprint_missing_dois', max_retries=5, default_retry_delay=RATE_LIMIT_RETRY_DELAY)
+@app.task(name='osf.management.commands.sync_preprint_missing_dois')
 def sync_preprint_missing_dois(rate_limit):
     preprints = Preprint.objects.filter(preprint_doi_created=None)
     for record_number, preprint in enumerate(preprints, 1):
@@ -89,7 +91,7 @@ def async_request_identifier_update(self, preprint_id):
         self.retry()
 
 
-@app.task(name='osf.management.commands.sync_doi_empty_metadata_dataarchive_registrations_command', max_retries=5, default_retry_delay=RATE_LIMIT_RETRY_DELAY)
+@app.task(name='osf.management.commands.sync_doi_empty_metadata_dataarchive_registrations_command')
 def sync_doi_empty_metadata_dataarchive_registrations(modified_date, batch_size=100, dry_run=True, sync_private=False, rate_limit=100):
     registrations_ids = list(
         Registration.objects.filter(
