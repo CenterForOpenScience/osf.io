@@ -43,6 +43,7 @@ class ProviderSerializer(JSONAPISerializer):
     links = LinksField({
         'self': 'get_absolute_url',
         'external_url': 'get_external_url',
+        'redirect_url': 'get_redirect_url',
     })
 
     subjects = TypedRelationshipField(
@@ -87,6 +88,9 @@ class ProviderSerializer(JSONAPISerializer):
         related_view='providers:registration-providers:registration-schema-list',
         related_view_kwargs={'provider_id': '<_id>'},
     )
+
+    def get_redirect_url(self, obj):
+        return obj.redirect_url
 
     def get_has_highlighted_subjects(self, obj):
         return obj.has_highlighted_subjects
@@ -212,6 +216,7 @@ class RegistrationProviderSerializer(ProviderSerializer):
     links = LinksField({
         'self': 'get_absolute_url',
         'external_url': 'get_external_url',
+        'redirect_url': 'get_redirect_url',
     })
 
 
@@ -252,6 +257,7 @@ class PreprintProviderSerializer(MetricsSerializerMixin, ProviderSerializer):
         'self': 'get_absolute_url',
         'preprints': 'get_preprints_url',
         'external_url': 'get_external_url',
+        'redirect_url': 'get_redirect_url',
     })
 
     preprints = ReviewableCountsRelationshipField(

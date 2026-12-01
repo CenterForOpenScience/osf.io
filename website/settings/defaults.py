@@ -124,7 +124,7 @@ ALLOW_LOGIN = True
 # e.g. LATEST_TERMS_OF_SERVICE_UPDATE=2026-10-01 (no timezone means UTC)
 LATEST_TERMS_OF_SERVICE_UPDATE = datetime.datetime(2018, 5, 25, tzinfo=datetime.timezone.utc)  # GDPR terms update
 
-SEARCH_ENGINE = 'elastic'  # Can be 'elastic', or None
+SEARCH_ENGINE = None  # legacy Elasticsearch 2 search was removed; search indexing goes through SHARE
 ELASTIC_URI = '127.0.0.1:9200'
 ELASTIC8_URI = os.environ.get('ELASTIC8_URI')
 ELASTIC8_CERT_PATH = os.environ.get('ELASTIC8_CERT_PATH')
@@ -188,7 +188,10 @@ MAILHOG_API_HOST = 'http://mailhog:8025'
 
 # OR, if using Sendgrid's API
 # WARNING: If `SENDGRID_WHITELIST_MODE` is True,
+# API key of either the primary/default SendGrid user or a different sub-suer, both without Event Webhook enabled
 SENDGRID_API_KEY = None
+# API key of the SendGrid sub-user with Event Webhook enabled
+SENDGRID_API_KEY_WITH_WEBHOOK = None
 # Public verification key from SendGrid Event Webhook (Mail Settings -> Event Webhook -> Signed Event Webhook)
 SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY = None
 
@@ -216,14 +219,29 @@ NOTIFICATION_CAMPAIGN_RECIPIENTS_CLEANUP_BATCH_SIZE = 5000  # Batch size for not
 # Notification campaign execution defaults (overridable per campaign in admin metadata)
 DEFAULT_CAMPAIGN_ACTIVITY_THRESHOLD = 3  # Users at/above this activity total are scheduled in the high-activity phase
 DEFAULT_CAMPAIGN_BATCH_SIZE = 1000
-DEFAULT_CAMPAIGN_WINDOW_TIME = 28800  # 8 hours
 DEFAULT_CAMPAIGN_MAX_RETRIES = 3
-DEFAULT_CAMPAIGN_DELIVERY_TIMEOUT = 86400  # 24 hours; mark remaining QUEUED as FAILED after this from started_at
-MAX_QUEUED_CAMPAIGN_BATCHES = 100  # Maximum number of queued campaign batches allowed before new batches are rejected. This is to prevent runaway campaigns from overwhelming the system.
-CAMPAIGN_DISPATCH_INTERVAL = 300  # 5 min (300 sec), minimum time before checking and dispatching new campaign batches.
-# The following are rough estimates so we can log to sentry those batches and sendgrid quests which run longer than normal
-ESTIMATED_PER_REQUEST_THRESHOLD = 0.3  # On production, sending one email via SendGrid takes 0.20 ~ 0.50 seconds, set default alert threshold at 0.30s
-ESTIMATED_BATCH_RUN_TIME_THRESHOLD = 300  # On production, with batch size 1000, we expect each batch to finish within 300s (5m)
+DEFAULT_CAMPAIGN_WINDOW_TIME = 28800  # 8 hours
+# Execution defaults applied in admin when "SendGrid Bulk" is selected. A bulk batch is a single SendGrid Mail Send
+# request (max 1000 personalizations), and batches finish within seconds, so each dispatch sends up to
+# `max_queued_batches` requests at once: 10 requests x 1000 recipients every 60s = ~10k emails/minute. Bursts are
+# kept small to avoid SendGrid 429 rate limiting; tune per SendGrid plan.
+DEFAULT_CAMPAIGN_BULK_BATCH_SIZE = 1000
+DEFAULT_CAMPAIGN_BULK_MAX_QUEUED_BATCHES = 10
+DEFAULT_CAMPAIGN_BULK_DISPATCH_INTERVAL = 60  # 1 minute
+# Mark remaining QUEUED and AWAITING_DELIVERY as FAILED after DEFAULT_CAMPAIGN_DELIVERY_TIMEOUT from started_at
+DEFAULT_CAMPAIGN_DELIVERY_TIMEOUT = 86400  # 24 hours
+# Max QUEUED (Celery send in flight) batches before new batches are dispatched.
+# Note: AWAITING_DELIVERY (i.e. webhook result pending) does not count.
+MAX_QUEUED_CAMPAIGN_BATCHES = 100
+# This is the minimum time before checking and dispatching new campaign batches.
+CAMPAIGN_DISPATCH_INTERVAL = 300  # 5 minutes
+# The following are rough estimates so that we can log batches and sendgrid quests that run longer than normal.
+# On production, sending one email via SendGrid takes 0.20~0.50s, and we also see ones taking more than 1s up to 5s.
+# set default alert threshold at 5s, this way we don't flood the sentry logs
+ESTIMATED_PER_REQUEST_THRESHOLD = 5  #  5 seconds
+# On production, with default batch size 1000, we rarely encounter slow batch warning, even though we have many super
+# slow single requests, thus we expect each batch to finish within 600s, i.e. average 0.6s per single item
+ESTIMATED_BATCH_RUN_TIME_THRESHOLD = 600  # 10 minutes
 
 # Configuration for "We miss you at OSF" email (`NotificationTypeEnum.USER_NO_LOGIN`)
 # Note: 1) we can gradually increase `MAX_DAILY_NO_LOGIN_EMAILS` to 10000, 100000, etc. or set it to `None` after we
@@ -405,8 +423,11 @@ CROSSREF_JSON_API_URL = 'https://api.crossref.org/'
 PREPRINT_DOI_RESYNC_MAX_IN_FLIGHT = 1000
 # Reschedule interval while there's still eligible work and free capacity.
 PREPRINT_DOI_RESYNC_DISPATCH_INTERVAL = timedelta(minutes=5)
+# Upper bound for the exponential backoff applied while the dispatcher cannot queue anything (waiting on Crossref).
+PREPRINT_DOI_RESYNC_MAX_BACKOFF = timedelta(hours=1)
 # Preprint that hasn't received a Crossref confirmation within this window is treated as `stale` and it becomes eligible to be resync again.
-PREPRINT_DOI_RESYNC_INFLIGHT_TIMEOUT = timedelta(hours=24)
+# Crossref can take days to process a large backlog, so this must be longer than that to avoid duplicate submissions.
+PREPRINT_DOI_RESYNC_INFLIGHT_TIMEOUT = timedelta(days=4)
 
 
 # Leave as `None` for production, test/staging/local envs must set
@@ -433,6 +454,8 @@ ORCID_OAUTH_CLIENT_ID = os.environ.get('ORCID_OAUTH_CLIENT_ID', 'changeme')
 ORCID_OAUTH_CLIENT_SECRET = os.environ.get('ORCID_OAUTH_CLIENT_SECRET', 'changeme')
 ORCID_OAUTH_REVOKE_URL = os.environ.get('ORCID_OAUTH_REVOKE_URL', 'https://orcid.org/oauth/revoke')
 ORCID_OAUTH_REVOKE_REQUEST_TIMEOUT = os.environ.get('ORCID_OAUTH_REVOKE_REQUEST_TIMEOUT', 15)
+# Retries apply to user-initiated ORCiD disconnects only; GDPR delete's revoke call is admin-triggered and unretried.
+ORCID_OAUTH_REVOKE_MAX_RETRIES = int(os.environ.get('ORCID_OAUTH_REVOKE_MAX_RETRIES', 3))
 
 MFR_SERVER_URL = 'http://localhost:7778'
 
@@ -507,7 +530,6 @@ class CeleryConfig:
         'scripts.osfstorage.usage_audit',
         'scripts.stuck_registration_audit',
         'scripts.populate_new_and_noteworthy_projects',
-        'website.search.elastic_search',
         'scripts.generate_sitemap',
         'osf.management.commands.clear_expired_sessions',
         'osf.management.commands.restart_stuck_registrations',

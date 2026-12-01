@@ -141,6 +141,7 @@ class AbstractProvider(TypedModel, TypedObjectIDMixin, ReviewProviderMixin, Dirt
     allow_submissions = models.BooleanField(default=True)
     allow_commenting = models.BooleanField(default=False)
     access_token = EncryptedTextField(null=True, blank=True)
+    redirect_url = models.URLField(null=True, blank=True)
 
     brand = models.ForeignKey('Brand', related_name='providers', null=True, blank=True, on_delete=models.SET_NULL)
 
