@@ -1,3 +1,52 @@
+"""Rewrite guid references stored in log params when a guid is reassigned (see ``osf.models.base.reassign_guid``).
+
+Only the keys listed in ``GUID_PARAMS_SPEC`` are rewritten, never free text, so a title or tag that happens to equal a
+guid is left alone. Log params that hold a guid, and the log actions that write them:
+
+=================================  ===========================  ================================================
+``params`` key                     holds                        written by (NodeLog unless noted)
+=================================  ===========================  ================================================
+``node``                           node / registration guid     every log (``add_log`` fills it in); PreprintLog
+                                                                ``supplemental_node_added/removed``
+``project``                        parent (own, for a           nearly every node log built from ``log_params``:
+                                   registration) guid           addon and file logs, comments, ``project_registered``,
+                                                                embargo / retraction / approval logs
+``parent_node``, ``parent``        parent node guid             title, description, category, license, tag,
+                                                                contributor and permission logs, ``node_forked``,
+                                                                ``project_registered``, ``external_ids_added``,
+                                                                ``made_contributor_visible/invisible`` (``parent``)
+``registration``, ``fork``         registration / fork guid     ``project_registered``, ``registration_*``,
+                                                                ``embargo_*``, ``retraction_*``, ``node_forked``
+``pointer`` (``id``, ``url``)      linked node                  ``node_link_created/removed/forked``
+``template_node`` (``id``,         template source              ``created_from``
+``url``)
+``contributors``                   user guids: a string, a      ``contributor_added/removed``,
+                                   list, or a dict keyed by     ``contributors_reordered``, ``permissions_updated``,
+                                   guid                         ``made_contributor_visible/invisible``; PreprintLog
+                                                                ``contributor_removed``
+``user``                           user guid                    ``comment_*``, ``node_access_requests_*``,
+                                                                ``view_only_link_*``, preprint conflict-of-interest /
+                                                                data-links / prereg-links logs
+``guid``                           node / file guid             ``guid_metadata_updated``, ``file_metadata_updated``
+``urls`` (nested)                  node / file guid in a path   every file, folder, file-tag and check-in/out log,
+                                                                every ``<addon>_file_*`` log, ``guid_metadata_updated``
+``source``, ``destination``,       node guid (``nid``,          ``addon_file_moved``, ``addon_file_copied``,
+``target``                         ``resource``, ``url``,       ``addon_file_renamed``
+                                   ``node``); user guid in
+                                   ``extra.checkout``
+``auth`` (``id``, ``email``,       user guid; ``<guid>@osf.io``; the same move / copy / rename logs, which store the
+``callback_url``)                  node's WaterButler callback  whole WaterButler callback payload
+                                   url
+``request_meta`` (``url``,         node guid in a url           same move / copy / rename logs
+``referrer``)
+``file``, ``wiki`` (``url``)       node guid in a url           logs written in older formats
+=================================  ===========================  ================================================
+
+Deliberately not rewritten, because it is not the reassigned guid (only nodes, users, collections and files can be
+reassigned) or is not a guid reference: ``comment``, ``page_id``, ``preprint``, ``draft_registration``,
+``institution.id``, ``embargo_id`` / ``retraction_id`` / ``registration_approval_id``, ``identifiers`` (the DOI / ARK
+stay valid for the old id), file ``path`` / ``file`` ids, ``forward_url``, ``auth.name`` and free text.
+"""
 import functools
 import logging
 import re
@@ -20,6 +69,7 @@ class _Kind:
     GUID = 'guid'  # a string that is exactly a guid
     URL = 'url'  # a string with a guid as one of its path segments
     URLS = 'urls'  # a dict whose (nested) string values are urls
+    OSF_EMAIL = 'osf_email'  # exactly ``<guid>@osf.io``, the address WaterButler is given for a user
     CONTRIBUTORS = 'contributors'  # str | list[str | dict] | dict keyed by guid
 
 
@@ -28,6 +78,7 @@ _FILE_REFERENCE_SPEC = {
     'resource': _Kind.GUID,
     'url': _Kind.URL,
     'node': {'_id': _Kind.GUID, 'url': _Kind.URL},
+    'extra': {'checkout': _Kind.GUID},  # OSF Storage: the user who has the file checked out
 }
 
 GUID_PARAMS_SPEC = {
@@ -48,7 +99,11 @@ GUID_PARAMS_SPEC = {
     'urls': _Kind.URLS,
     'file': {'url': _Kind.URL},
     'wiki': {'url': _Kind.URL},
-    'auth': {'id': _Kind.GUID},
+    # The next two are part of the WaterButler callback payload that is stored verbatim for moves/copies/renames:
+    # ``auth`` is ``make_auth(user)`` plus OSF's own ``.../project/<guid>/waterbutler/logs/`` callback url, and
+    # ``request_meta`` is the WaterButler request url and the OSF page the request came from.
+    'auth': {'id': _Kind.GUID, 'email': _Kind.OSF_EMAIL, 'callback_url': _Kind.URL},
+    'request_meta': {'url': _Kind.URL, 'referrer': _Kind.URL},
 }
 
 
@@ -64,6 +119,9 @@ def _apply(spec, value, old, new):
         if isinstance(value, str) and old in value:
             return _segment_pattern(old).sub(new, value)
         return value
+    if spec == _Kind.OSF_EMAIL:
+        # Exact match only: a real contact address that merely starts with the same characters is not ours to touch.
+        return f'{new}@osf.io' if isinstance(value, str) and value == f'{old}@osf.io' else value
     if spec == _Kind.URLS:
         if isinstance(value, dict):
             return {key: _apply(_Kind.URLS, item, old, new) for key, item in value.items()}

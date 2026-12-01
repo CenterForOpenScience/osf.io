@@ -49,12 +49,42 @@ class TestRewriteParams:
             {
                 'source': {'nid': OLD, 'resource': OLD, 'url': f'/project/{OLD}/files/osfstorage/abc/', 'node': {'_id': OLD, 'url': f'/{OLD}/', 'title': 't'}},
                 'destination': {'nid': 'zzzzz', 'node': {'_id': 'zzzzz', 'url': '/zzzzz/'}},
-                'auth': {'id': OLD},
+                'auth': {'id': OLD, 'email': f'{OLD}@osf.io', 'name': 'U'},
             },
             {
                 'source': {'nid': NEW, 'resource': NEW, 'url': f'/project/{NEW}/files/osfstorage/abc/', 'node': {'_id': NEW, 'url': f'/{NEW}/', 'title': 't'}},
                 'destination': {'nid': 'zzzzz', 'node': {'_id': 'zzzzz', 'url': '/zzzzz/'}},
-                'auth': {'id': NEW},
+                'auth': {'id': NEW, 'email': f'{NEW}@osf.io', 'name': 'U'},
+            },
+        ),
+        (
+            {
+                'source': {'extra': {'checkout': OLD, 'guid': None, 'version': 2}},
+                'destination': {'extra': {'checkout': OLD, 'hashes': {'md5': 'x', 'sha256': 'y'}}},
+            },
+            {
+                'source': {'extra': {'checkout': NEW, 'guid': None, 'version': 2}},
+                'destination': {'extra': {'checkout': NEW, 'hashes': {'md5': 'x', 'sha256': 'y'}}},
+            },
+        ),
+        (
+            {
+                'auth': {'id': 'zzzzz', 'callback_url': f'http://web:5000/api/v1/project/{OLD}/waterbutler/logs/'},
+                'request_meta': {
+                    'method': 'POST',
+                    'url': f'http://wb:7777/v1/resources/{OLD}/providers/osfstorage/5a8b/?fields=1',
+                    'referrer': f'https://osf.io/{OLD}/files/',
+                    'user_agent': 'Mozilla/5.0',
+                },
+            },
+            {
+                'auth': {'id': 'zzzzz', 'callback_url': f'http://web:5000/api/v1/project/{NEW}/waterbutler/logs/'},
+                'request_meta': {
+                    'method': 'POST',
+                    'url': f'http://wb:7777/v1/resources/{NEW}/providers/osfstorage/5a8b/?fields=1',
+                    'referrer': f'https://osf.io/{NEW}/files/',
+                    'user_agent': 'Mozilla/5.0',
+                },
             },
         ),
         (
@@ -84,6 +114,11 @@ class TestRewriteParams:
         {'institution': {'id': OLD, 'name': 'x'}, 'embargo_id': OLD, 'registration_approval_id': OLD},
         {'urls': {'view': f'/{OLD}x/files/', 'download': f'/x{OLD}/'}},
         {'contributors': [f'{OLD}x']},
+        {'auth': {'id': 'zzzzz', 'email': f'{OLD}@gmail.com', 'name': OLD}},
+        {'auth': {'id': 'zzzzz', 'email': f'{OLD}x@osf.io'}},
+        {'auth': {'id': 'zzzzz', 'email': f'x{OLD}@osf.io'}},
+        {'auth': {'email': None}},
+        {'source': {'extra': {'checkout': None, 'guid': OLD}}, 'destination': {'extra': {'checkout': 'zzzzz'}}},
     ])
     def test_leaves_everything_else_alone(self, params):
         rewritten, changed = rewrite_params(params, OLD, NEW)
@@ -124,6 +159,36 @@ def _run_sweep(kwargs, chunk_size=3):
     cursor = (0, 0)
     while cursor is not None:
         cursor = sweep_chunk(kwargs['old'], kwargs['new'], kwargs['snapshot'], *cursor, chunk_size=chunk_size)
+
+
+def _waterbutler_payload(action, source_node, destination_node, user):
+
+    def bundle(owner, name, extra):
+        return {
+            'kind': 'file', 'name': name, 'path': f'/5a8b{name}', 'provider': 'osfstorage',
+            'materialized': name, 'nid': owner._id, 'resource': owner._id, 'addon': 'osfstorage',
+            'url': f'/project/{owner._id}/files/osfstorage/5a8b{name}/',
+            'node': {'_id': owner._id, 'url': f'/{owner._id}/', 'title': owner.title},
+            'extra': extra,
+        }
+    destination_extra = {
+        'guid': None, 'version': 1, 'downloads': 0, 'checkout': user._id, 'latestVersionSeen': None,
+        'hashes': {'md5': 'd41d8cd98f00b204e9800998ecf8427e', 'sha256': 'e3b0c44298fc1c149afbf4c8996fb924'},
+    }
+    return {
+        'action': action, 'action_meta': {'bytes_downloaded': 0, 'ip': '127.0.0.1'}, 'errors': [], 'time': 1.0,
+        'auth': {
+            'id': user._id, 'name': user.fullname, 'email': f'{user._id}@osf.io',
+            'callback_url': f'http://web:5000/api/v1/project/{destination_node._id}/waterbutler/logs/',
+        },
+        'request_meta': {
+            'method': 'POST', 'user_agent': 'Mozilla/5.0',
+            'url': f'http://wb:7777/v1/resources/{source_node._id}/providers/osfstorage/5a8ba/',
+            'referrer': f'https://osf.io/{source_node._id}/files/',
+        },
+        'source': bundle(source_node, 'a.txt', {}),
+        'destination': bundle(destination_node, 'b.txt', destination_extra),
+    }
 
 
 @pytest.mark.django_db
@@ -276,26 +341,11 @@ class TestEveryKindOfLogIsRewritten:
         file_node.add_tag('a-file-tag', Auth(user))
         return file_node
 
-    @staticmethod
-    def _waterbutler_payload(action, source_node, destination_node, user):
-        def bundle(owner, name):
-            return {
-                'kind': 'file', 'name': name, 'path': f'/5a8b{name}', 'provider': 'osfstorage',
-                'materialized': name, 'nid': owner._id, 'resource': owner._id, 'addon': 'osfstorage',
-                'url': f'/project/{owner._id}/files/osfstorage/5a8b{name}/',
-                'node': {'_id': owner._id, 'url': f'/{owner._id}/', 'title': owner.title},
-            }
-        return {
-            'action': action, 'provider': 'osfstorage', 'time': 1.0,
-            'auth': {'id': user._id, 'name': user.fullname, 'email': user.username},
-            'source': bundle(source_node, 'a.txt'), 'destination': bundle(destination_node, 'b.txt'),
-        }
-
     def test_node_logs_of_every_kind(self, node, user, django_capture_on_commit_callbacks):
         other = ProjectFactory(creator=user)
         for action in (NodeLog.FILE_MOVED, NodeLog.FILE_COPIED, NodeLog.FILE_RENAMED):
-            node.add_log(action, params=self._waterbutler_payload('move', node, node, user), auth=Auth(user), save=True)
-            other.add_log(action, params=self._waterbutler_payload('move', node, other, user), auth=Auth(user), save=True)
+            node.add_log(action, params=_waterbutler_payload('move', node, node, user), auth=Auth(user), save=True)
+            other.add_log(action, params=_waterbutler_payload('move', node, other, user), auth=Auth(user), save=True)
         old_id = node._id
         kinds = {log.action for log in NodeLog.objects.filter(original_node=node)}
         assert len(kinds) > 20  # the fixture really exercised many kinds of logs
@@ -346,6 +396,25 @@ class TestReassignUserRewritesLogs:
         mentions = [log for log in node.logs.filter(action=NodeLog.CONTRIB_ADDED)]
         assert any(new in log.params['contributors'] for log in mentions)
         assert node.logs.filter(user=user).exists()  # logs the user initiated are still attached to them
+
+    def test_waterbutler_move_logs_of_the_user_are_rewritten(self, django_capture_on_commit_callbacks):
+        user = AuthUserFactory()
+        node = ProjectFactory(creator=user)
+        other = ProjectFactory(creator=user)
+        log = other.add_log(NodeLog.FILE_MOVED, params=_waterbutler_payload('move', node, other, user), auth=Auth(user), save=True)
+        old_id = user._id
+        assert log.params['auth']['email'] == f'{old_id}@osf.io'
+        assert log.params['destination']['extra']['checkout'] == old_id
+
+        old, new, _, sweep_kwargs = _reassign(old_id, django_capture_on_commit_callbacks)
+        _run_sweep(sweep_kwargs)
+
+        log.refresh_from_db()
+        assert log.params['auth']['id'] == new
+        assert log.params['auth']['email'] == f'{new}@osf.io'
+        assert log.params['destination']['extra']['checkout'] == new
+        assert log.params['destination']['extra']['guid'] is None  # nothing but the guid was touched
+        assert _no_old_reference(old) == []
 
 
 def test_sweep_task_is_registered_with_the_celery_worker():
