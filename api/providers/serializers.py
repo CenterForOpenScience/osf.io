@@ -35,7 +35,6 @@ class ProviderSerializer(JSONAPISerializer):
     allow_submissions = ser.BooleanField(read_only=True)
     allow_commenting = ser.BooleanField(read_only=True)
     assets = ser.SerializerMethodField(read_only=True)
-    redirect_url = ser.CharField(read_only=True, allow_null=True)
 
     share_source = ser.CharField(read_only=True)
     share_publish_type = ser.CharField(read_only=True)
@@ -44,6 +43,7 @@ class ProviderSerializer(JSONAPISerializer):
     links = LinksField({
         'self': 'get_absolute_url',
         'external_url': 'get_external_url',
+        'redirect_url': 'get_redirect_url',
     })
 
     subjects = TypedRelationshipField(
@@ -88,6 +88,9 @@ class ProviderSerializer(JSONAPISerializer):
         related_view='providers:registration-providers:registration-schema-list',
         related_view_kwargs={'provider_id': '<_id>'},
     )
+
+    def get_redirect_url(self, obj):
+        return obj.redirect_url
 
     def get_has_highlighted_subjects(self, obj):
         return obj.has_highlighted_subjects
@@ -213,6 +216,7 @@ class RegistrationProviderSerializer(ProviderSerializer):
     links = LinksField({
         'self': 'get_absolute_url',
         'external_url': 'get_external_url',
+        'redirect_url': 'get_redirect_url',
     })
 
 
@@ -253,6 +257,7 @@ class PreprintProviderSerializer(MetricsSerializerMixin, ProviderSerializer):
         'self': 'get_absolute_url',
         'preprints': 'get_preprints_url',
         'external_url': 'get_external_url',
+        'redirect_url': 'get_redirect_url',
     })
 
     preprints = ReviewableCountsRelationshipField(
