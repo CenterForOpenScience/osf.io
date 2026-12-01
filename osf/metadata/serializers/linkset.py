@@ -106,6 +106,9 @@ class BaseSignpostLinkset(MetadataSerializer, abc.ABC):
             for _guid in _guids.all():
                 if _guid.redirect_url:
                     yield SignpostLink(focus_iri, 'is_replaced_by', _guid.redirect_url)
+        # redirect url
+        for _redirect_url in self.basket[OSF.redirectUrl]:
+            yield SignpostLink(focus_iri, str(OSF.redirectUrl), str(_redirect_url))
 
 
 class SignpostLinkset(BaseSignpostLinkset):
