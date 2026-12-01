@@ -487,7 +487,7 @@ CELERY_STRESS_TEST_RETENTION_DAYS = 30
 
 
 class TaskPriority(enum.IntEnum):
-    SHORT_IMPORTANT = 10
+    SHORT_IMPORTANT = 9
     SHORT_UNIMPORTANT = 4
     MEDIUM_IMPORTANT = 7
     MEDIUM_UNIMPORTANT = 1
@@ -761,21 +761,21 @@ class CeleryConfig:
 
             # OSF_NOTIFICATIONS
             'email.create_campaign_recipients': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # ENTER controller prepares campaign recipients.
-            'email.dispatch_campaign': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # ENTER controller dispatches send batches.
-            'email.process_campaign_retry': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # ENTER controller schedules retries and completion.
+            'email.dispatch_campaign': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value + 1},  # ENTER controller dispatches send batches.
+            'email.process_campaign_retry': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value + 1},  # ENTER controller schedules retries and completion.
             'email.process_sendgrid_campaign_events': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Applies SendGrid delivery results.
             'email.send_campaign_batch': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Sends one ENTER campaign batch.
-            'email.send_campaign_log_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Sends ENTER status email to campaign staff.
+            'email.send_campaign_log_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends ENTER status email to campaign staff.
             'email.start_notification_campaign': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # ENTER controller starts or restarts a campaign.
-            'notifications.tasks.send_moderator_email_task': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Sends standard moderator email.
-            'notifications.tasks.send_moderators_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Dispatches scheduled moderator digests.
-            'notifications.tasks.send_moderators_instant_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Dispatches instant moderator digests.
-            'notifications.tasks.send_no_addon_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Sends scheduled no-add-on emails.
-            'notifications.tasks.send_user_email_task': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Sends standard user email.
-            'notifications.tasks.send_users_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Dispatches scheduled user digests.
-            'notifications.tasks.send_users_instant_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Dispatches instant user digests.
-            'scripts.triggered_mails': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Dispatches scheduled triggered emails.
-            'scripts.triggered_no_login_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Sends an individual no-login email.
+            'notifications.tasks.send_moderator_email_task': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends standard moderator email.
+            'notifications.tasks.send_moderators_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches scheduled moderator digests.
+            'notifications.tasks.send_moderators_instant_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches instant moderator digests.
+            'notifications.tasks.send_no_addon_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends scheduled no-add-on emails.
+            'notifications.tasks.send_user_email_task': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends standard user email.
+            'notifications.tasks.send_users_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches scheduled user digests.
+            'notifications.tasks.send_users_instant_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches instant user digests.
+            'scripts.triggered_mails': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches scheduled triggered emails.
+            'scripts.triggered_no_login_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends an individual no-login email.
         }
 
         task_ignore_result = True
