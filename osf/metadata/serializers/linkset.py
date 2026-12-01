@@ -103,7 +103,7 @@ class BaseSignpostLinkset(MetadataSerializer, abc.ABC):
 
         # redirect url
         for _redirect_url in self.basket[OSF.redirectUrl]:
-            yield SignpostLink(focus_iri, str(OSF.redirectUrl), str(_redirect_url))
+            yield SignpostLink(focus_iri, 'is_replaced_by', str(_redirect_url))
 
 
 class SignpostLinkset(BaseSignpostLinkset):
