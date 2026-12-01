@@ -101,11 +101,9 @@ class BaseSignpostLinkset(MetadataSerializer, abc.ABC):
             for mime_type in self.basket[_file_iri:DCAT.mediaType]:
                 yield SignpostLink(focus_iri, 'item', str(_file_iri), [('type', mime_type)])
 
-        _guids = getattr(self.basket.focus.dbmodel, 'guids', None)
-        if _guids is not None:
-            for _guid in _guids.all():
-                if _guid.redirect_url:
-                    yield SignpostLink(focus_iri, 'is_replaced_by', _guid.redirect_url)
+        # redirect url
+        for _redirect_url in self.basket[OSF.redirectUrl]:
+            yield SignpostLink(focus_iri, 'is_replaced_by', str(_redirect_url))
 
 
 class SignpostLinkset(BaseSignpostLinkset):
