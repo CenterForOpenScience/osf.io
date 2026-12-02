@@ -13,7 +13,7 @@ from django.views.generic import FormView, TemplateView, View, ListView
 
 from admin.base.forms import GuidForm
 from admin.guids.forms import ReassignGuidForm
-from osf.models import AbstractNode, BaseFileNode, Collection, Guid, OSFUser, Preprint
+from osf.models import AbstractNode, BaseFileNode, Collection, Guid, OSFUser, Preprint, Registration
 from osf.models.admin_log_entry import REMOVE_GUID, update_admin_log
 from osf.models.base import GuidReassignError, guid_reassign_blocker, reassign_guid
 
@@ -43,6 +43,10 @@ def describe_referent(referent):
         return f'File {referent.materialized_path or referent.name} ({referent.provider}) of {type(target).__name__} {target_id}'
     if isinstance(referent, Preprint):
         return f'Preprint {referent._id} "{referent.title}"'
+    if isinstance(referent, Registration):
+        return f'Registration "{referent.title}"'
+    if isinstance(referent, AbstractNode):
+        return f'Node "{referent.title}"'
     return f'{type(referent).__name__} {referent.pk}'
 
 
@@ -171,7 +175,13 @@ class GuidListView(PermissionRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         q = self.request.GET.get('q', '')
+        guids = list(context['page_obj'].object_list)
+        for guid in guids:
+            referent = guid.referent
+            guid.referent_description = describe_referent(referent) if referent is not None else None
+            guid.referent_url = get_referent_admin_url(referent) if referent is not None else None
         context.update({
+            'guids': guids,
             'q': q,
             'extra_query_params': f'&{urlencode({"q": q})}' if q else '',
         })

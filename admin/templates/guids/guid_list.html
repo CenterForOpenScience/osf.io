@@ -15,6 +15,7 @@
     <thead>
         <tr>
             <th>Guid</th>
+            <th>Points to</th>
             <th>Redirect URL</th>
             <th>Redirect Automatically</th>
             <th>Date Created</th>
@@ -29,6 +30,13 @@
                 {{ guid.guid_str }}
             </a>
         </td>
+        <td>
+            {% if guid.referent_url %}
+                <a href="{{ guid.referent_url }}">{{ guid.referent_description }}</a>
+            {% else %}
+                -
+            {% endif %}
+        </td>
         <td>{{ guid.redirect_url }}</td>
         <td>{{ guid.redirect_automatically }}</td>
         <td>{{ guid.created }}</td>
@@ -36,7 +44,7 @@
     </tr>
     {% empty %}
     <tr>
-        <td colspan="5">No guids with a redirect URL found.</td>
+        <td colspan="6">No guids with a redirect URL found.</td>
     </tr>
     {% endfor %}
     </tbody>
