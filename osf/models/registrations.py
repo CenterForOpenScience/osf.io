@@ -1217,6 +1217,20 @@ class DraftRegistration(ObjectIDMixin, RegistrationResponseMixin, DirtyFieldsMix
             return False
         return True
 
+    @classmethod
+    def load_active(cls, draft_id):
+        """
+        Load a draft registration by `_id` if it can still be worked on: neither it nor its project is deleted
+        and it has no active registration, the same rules as `OSFUser.draft_registrations_active`.
+        Return None otherwise.
+        """
+        draft = cls.load(draft_id)
+        if not draft or draft.deleted or draft.has_active_registration:
+            return None
+        if draft.branched_from and draft.branched_from.deleted:
+            return None
+        return draft
+
     @property
     def url(self):
         return self.URL_TEMPLATE.format(

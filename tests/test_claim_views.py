@@ -16,8 +16,10 @@ from osf.models import (
 from osf_tests.factories import (
     fake_email,
     AuthUserFactory,
+    DraftRegistrationFactory,
     PreprintFactory,
     ProjectFactory,
+    RegistrationFactory,
     UserFactory,
     UnregUserFactory,
 )
@@ -28,7 +30,8 @@ from tests.base import (
 from tests.test_cas_authentication import generate_external_user_with_resp
 from tests.utils import capture_notifications
 from website import settings
-from website.project.views.contributor import send_claim_registered_email
+from website.project.views.contributor import replace_unclaimed_user_with_registered, send_claim_registered_email
+from website.util import web_url_for
 from website.util.metrics import (
     OsfSourceTags,
     OsfClaimedTags,
@@ -502,3 +505,64 @@ class TestClaimViews(OsfTestCase):
         assert res.status_code == 302
         self.user.reload()
         assert provider_claimed_tag(self.preprint_with_source_tag.provider._id, 'preprint') in self.user.system_tags
+
+    def _add_unregistered_contributor_to_draft_registration(self):
+        with capture_notifications():
+            draft_registration = DraftRegistrationFactory(branched_from=self.project, initiator=self.referrer)
+        unreg_user = draft_registration.add_unregistered_contributor(
+            fullname=fake.name(),
+            email=fake_email(),
+            auth=Auth(user=self.referrer),
+            notification_type=False
+        )
+        return draft_registration, unreg_user
+
+    def test_claim_user_with_draft_registration_id_redirects_to_draft_registration(self):
+        draft_registration, unreg_user = self._add_unregistered_contributor_to_draft_registration()
+        url = unreg_user.get_claim_url(draft_registration._id)
+        res = self.app.post(url, data={
+            'username': unreg_user.username,
+            'password': 'killerqueen',
+            'password2': 'killerqueen'
+        })
+
+        assert res.status_code == 302
+        assert parse_qs(urlparse(res.location).query)['service'][0] == draft_registration.absolute_url
+        unreg_user.reload()
+        assert unreg_user.is_registered
+
+    def test_claim_user_registered_with_draft_registration_id(self):
+        draft_registration, unreg_user = self._add_unregistered_contributor_to_draft_registration()
+        claimer = AuthUserFactory()
+        token = unreg_user.get_unclaimed_record(draft_registration._id)['token']
+        url = web_url_for('claim_user_registered', uid=unreg_user._id, pid=draft_registration._id, token=token)
+        res = self.app.post(url, auth=claimer.auth, data={'password': 'queenfan86'})
+
+        assert res.status_code == 302
+        assert res.location == draft_registration.url
+        draft_registration.reload()
+        assert draft_registration.is_contributor(claimer)
+        assert not draft_registration.is_contributor(unreg_user)
+
+    def test_claim_user_registered_with_registered_draft_registration_id_returns_404(self):
+        draft_registration, unreg_user = self._add_unregistered_contributor_to_draft_registration()
+        with capture_notifications():
+            draft_registration.registered_node = RegistrationFactory(project=self.project)
+        draft_registration.save()
+        token = unreg_user.get_unclaimed_record(draft_registration._id)['token']
+        url = web_url_for('claim_user_registered', uid=unreg_user._id, pid=draft_registration._id, token=token)
+        res = self.app.get(url, auth=AuthUserFactory().auth)
+
+        assert res.status_code == 404
+
+    @mock.patch('website.project.views.contributor.get_session')
+    def test_registering_replaces_unregistered_contributor_on_draft_registration(self, mock_get_session):
+        draft_registration, unreg_user = self._add_unregistered_contributor_to_draft_registration()
+        new_user = UserFactory()
+        mock_get_session.return_value = {'unreg_user': {'uid': unreg_user._id, 'pid': draft_registration._id, 'token': 'token'}}
+
+        replace_unclaimed_user_with_registered(new_user)
+
+        draft_registration.reload()
+        assert draft_registration.is_contributor(new_user)
+        assert not draft_registration.is_contributor(unreg_user)

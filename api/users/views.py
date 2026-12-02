@@ -93,6 +93,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import APIException, NotAuthenticated, NotFound, ValidationError, Throttled
 from osf.models import (
     Contributor,
+    DraftRegistration,
     ExternalAccount,
     Guid,
     GuidVersionsThrough,
@@ -1115,6 +1116,9 @@ class ClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
 
         record_referent, _ = Guid.load_referent(record_id)
         if not record_referent:
+            # Draft registrations have no guid
+            record_referent = DraftRegistration.load_active(record_id)
+        if not record_referent:
             raise NotFound('Unable to find specified record.')
 
         try:
@@ -1213,9 +1217,12 @@ class ConfirmClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
         user.verification_key = generate_verification_key()
         user.save()
         provider = PreprintProvider.load(guid)
+        draft_registration = DraftRegistration.load_active(guid)
         redirect_url = None
         if provider:
             redirect_url = api_v2_url('auth_login', next=provider.landing_url, _absolute=True)
+        elif draft_registration:
+            redirect_url = draft_registration.absolute_url
         else:
             # Add related claimed tags to user
             _add_related_claimed_tag_to_user(guid, user)

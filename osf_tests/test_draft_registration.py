@@ -223,6 +223,27 @@ class TestDraftRegistrations:
         registration.deleted = timezone.now()
         assert not draft.has_active_registration
 
+    def test_load_active(self):
+        project = factories.ProjectFactory()
+        draft = factories.DraftRegistrationFactory(branched_from=project)
+        assert DraftRegistration.load_active(draft._id) == draft
+
+        draft.registered_node = factories.RegistrationFactory(project=project)
+        draft.save()
+        assert not DraftRegistration.load_active(draft._id)
+
+        draft.registered_node = None
+        draft.deleted = timezone.now()
+        draft.save()
+        assert not DraftRegistration.load_active(draft._id)
+
+        draft.deleted = None
+        draft.save()
+        Node.objects.filter(id=project.id).update(is_deleted=True, deleted=timezone.now())
+        assert not DraftRegistration.load_active(draft._id)
+
+        assert DraftRegistration.load_active('notadraftid') is None
+
     def test_draft_registration_url(self):
         project = factories.ProjectFactory()
         draft = factories.DraftRegistrationFactory(branched_from=project)

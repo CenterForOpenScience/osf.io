@@ -11,7 +11,7 @@ from framework.exceptions import HTTPError, TemplateHTTPError
 from framework.auth.decorators import collect_auth
 from framework.database import get_or_http_error
 
-from osf.models import AbstractNode, Guid, Preprint, Registration
+from osf.models import AbstractNode, DraftRegistration, Guid, Preprint, Registration
 from osf.utils.permissions import WRITE
 from website import language
 from website.util import web_url_for
@@ -75,7 +75,7 @@ def must_not_be_rejected(func):
 
     return wrapped
 
-def must_be_valid_project(func=None, retractions_valid=False, preprints_valid=False, groups_valid=False):
+def must_be_valid_project(func=None, retractions_valid=False, preprints_valid=False, groups_valid=False, drafts_valid=False):
     """ Ensures permissions to retractions are never implicitly granted. """
 
     # TODO: Check private link
@@ -87,6 +87,14 @@ def must_be_valid_project(func=None, retractions_valid=False, preprints_valid=Fa
                 _inject_nodes(kwargs)
 
                 return func(*args, **kwargs)
+
+            if drafts_valid:
+                draft_registration = DraftRegistration.load_active(kwargs.get('pid'))
+                if draft_registration:
+                    kwargs['node'] = draft_registration
+                    _inject_nodes(kwargs)
+
+                    return func(*args, **kwargs)
 
             _inject_nodes(kwargs)
 

@@ -1,6 +1,7 @@
 from unittest import mock
 
 import pytest
+from django.utils import timezone
 
 from api.base.settings.defaults import API_BASE
 from api.users.views import ClaimUser
@@ -9,8 +10,10 @@ from framework.auth.core import Auth
 from osf.models import NotificationTypeEnum
 from osf_tests.factories import (
     AuthUserFactory,
+    DraftRegistrationFactory,
     ProjectFactory,
     PreprintFactory,
+    RegistrationFactory,
 )
 from tests.utils import capture_notifications
 
@@ -39,6 +42,19 @@ class TestClaimUser:
         return project.add_unregistered_contributor(
             'David Davidson',
             'david@david.son',
+            auth=Auth(referrer),
+            notification_type=False
+        )
+
+    @pytest.fixture()
+    def draft_registration(self, referrer, project):
+        return DraftRegistrationFactory(branched_from=project, initiator=referrer)
+
+    @pytest.fixture()
+    def draft_unreg_user(self, referrer, draft_registration):
+        return draft_registration.add_unregistered_contributor(
+            'Daisy Davidson',
+            'daisy@david.son',
             auth=Auth(referrer),
             notification_type=False
         )
@@ -251,6 +267,52 @@ class TestClaimUser:
         assert notifications['emits'][0]['type'] == NotificationTypeEnum.USER_FORWARD_INVITE_REGISTERED
         assert notifications['emits'][1]['type'] == NotificationTypeEnum.USER_PENDING_VERIFICATION_REGISTERED
 
+    def test_claim_auth_success_with_draft_registration_id(self, app, url, claimer, draft_unreg_user, draft_registration):
+        with capture_notifications() as notifications:
+            res = app.post_json_api(
+                url.format(draft_unreg_user._id),
+                self.payload(id=draft_registration._id),
+                auth=claimer.auth
+            )
+        assert res.status_code == 204
+        assert len(notifications['emits']) == 2
+        assert notifications['emits'][0]['type'] == NotificationTypeEnum.USER_FORWARD_INVITE_REGISTERED
+        assert notifications['emits'][1]['type'] == NotificationTypeEnum.USER_PENDING_VERIFICATION_REGISTERED
+
+    def test_claim_unauth_success_with_draft_registration_id(self, app, url, draft_unreg_user, draft_registration):
+        with capture_notifications() as notifications:
+            res = app.post_json_api(
+                url.format(draft_unreg_user._id),
+                self.payload(email='daisy@david.son', id=draft_registration._id),
+            )
+        assert res.status_code == 204
+        assert len(notifications['emits']) == 1
+        assert notifications['emits'][0]['type'] == NotificationTypeEnum.USER_INVITE_DEFAULT
+
+    def test_claim_failure_with_registered_or_deleted_draft_registration_id(self, app, url, claimer, project, draft_unreg_user, draft_registration):
+        draft_registration.registered_node = RegistrationFactory(project=project)
+        draft_registration.save()
+        res = app.post_json_api(
+            url.format(draft_unreg_user._id),
+            self.payload(id=draft_registration._id),
+            auth=claimer.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 404
+        assert res.json['errors'][0]['detail'] == 'Unable to find specified record.'
+
+        draft_registration.registered_node = None
+        draft_registration.deleted = timezone.now()
+        draft_registration.save()
+        res = app.post_json_api(
+            url.format(draft_unreg_user._id),
+            self.payload(id=draft_registration._id),
+            auth=claimer.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 404
+        assert res.json['errors'][0]['detail'] == 'Unable to find specified record.'
+
 
 @pytest.mark.django_db
 class TestConfirmClaimUser:
@@ -276,6 +338,18 @@ class TestConfirmClaimUser:
         return project.add_unregistered_contributor(
             'David Davidson',
             'david@david.son',
+            auth=Auth(referrer),
+        )
+
+    @pytest.fixture()
+    def draft_registration(self, referrer, project):
+        return DraftRegistrationFactory(branched_from=project, initiator=referrer)
+
+    @pytest.fixture()
+    def draft_unreg_user(self, referrer, draft_registration):
+        return draft_registration.add_unregistered_contributor(
+            'Daisy Davidson',
+            'daisy@david.son',
             auth=Auth(referrer),
         )
 
@@ -308,6 +382,19 @@ class TestConfirmClaimUser:
         assert res.status_code == 200
         unreg_user.reload()
         assert unreg_user.is_registered
+
+    def test_confirm_claim_with_draft_registration_id(self, app, url, draft_unreg_user, draft_registration):
+        _url = url.format(draft_unreg_user._id)
+        token = draft_unreg_user.get_unclaimed_record(draft_registration._id)['token']
+        payload = self.payload(guid=draft_registration._id, password='password1234', accepted_terms_of_service=True, token=token)
+        res = app.post_json_api(
+            _url,
+            payload,
+        )
+        assert res.status_code == 200
+        assert res.json['next'] == draft_registration.absolute_url
+        draft_unreg_user.reload()
+        assert draft_unreg_user.is_registered
 
     def test_confirm_claim_wrong_pid(self, app, url, unreg_user, project, wrong_preprint):
         _url = url.format(unreg_user._id)
