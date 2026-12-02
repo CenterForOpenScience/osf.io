@@ -1,13 +1,15 @@
 import logging
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.conf import settings
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.db import transaction
+from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch, reverse
-from django.views.generic import FormView, TemplateView, View
+from django.views.generic import FormView, TemplateView, View, ListView
 
 from admin.base.forms import GuidForm
 from admin.guids.forms import ReassignGuidForm
@@ -143,3 +145,34 @@ class GuidReassignView(PermissionRequiredMixin, View):
         )
         messages.success(request, f'Guid {old_id} was removed. The object now has guid {new_id}.')
         return redirect(reverse('guids:detail', kwargs={'guid': new_id}))
+
+
+class GuidListView(PermissionRequiredMixin, ListView):
+    template_name = 'guids/guid_list.html'
+    context_object_name = 'guids'
+    paginate_by = 25
+    permission_required = 'osf.view_guid'
+    raise_exception = True
+    ordering = '-modified'
+    model = Guid
+
+    def get_queryset(self):
+        qs = Guid.objects.annotate(guid_str=F('_id')).filter(
+            redirect_url__isnull=False
+        ).exclude(redirect_url='').order_by(self.ordering)
+        q = self.request.GET.get('q', '')
+        if q:
+            qs = qs.filter(
+                Q(redirect_url__icontains=q) |
+                Q(_id__icontains=q)
+            )
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        q = self.request.GET.get('q', '')
+        context.update({
+            'q': q,
+            'extra_query_params': f'&{urlencode({"q": q})}' if q else '',
+        })
+        return context
