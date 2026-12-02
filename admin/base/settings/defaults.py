@@ -191,6 +191,15 @@ STATIC_URL = '/static/'
 LOGIN_URL = 'account/login/'
 LOGIN_REDIRECT_URL = ADMIN_BASE
 
+# Cache used for login rate limit
+ADMIN_LOGIN_RATE_LIMIT_CACHE = 'redis'
+# Rate limit window in seconds.
+ADMIN_LOGIN_RATE_LIMIT_WINDOW = 15 * 60
+# Failed password login attempt allowed per window
+ADMIN_LOGIN_RATE_LIMIT = 50
+# Email address to which we send notifications when rate limit is reached.
+ADMIN_LOGIN_RATE_LIMIT_NOTIFY_EMAIL = ''
+
 STATIC_ROOT = os.path.join(os.path.dirname(BASE_DIR), 'static_root')
 
 STATICFILES_DIRS = (

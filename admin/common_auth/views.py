@@ -16,8 +16,10 @@ from osf.models.user import OSFUser
 from osf.models import AdminProfile
 from admin.base.utils import login_not_required
 from admin.common_auth.forms import LoginForm, UserRegistrationForm, DeskUserForm, TwoFactorForm, get_admin_app_groups
+from admin.common_auth import ratelimit
 
 LOGIN_ERROR_MESSAGE = 'Unable to log in. Please check your credentials and try again.'
+RATE_LIMITED_MESSAGE = 'Too many failed login attempts. Please try again later.'
 
 
 class LoginView(FormView):
@@ -38,8 +40,8 @@ class LoginView(FormView):
 
         return LoginForm
 
-    def login_failed(self):
-        messages.error(self.request, LOGIN_ERROR_MESSAGE)
+    def login_failed(self, message=LOGIN_ERROR_MESSAGE):
+        messages.error(self.request, message)
         return redirect('auth:login')
 
     def post(self, request, *args, **kwargs):
@@ -52,12 +54,17 @@ class LoginView(FormView):
         return self.two_factor_step(form)
 
     def password_step(self, form):
+        # refused before authenticate(), so that a refused request costs no password hash
+        if ratelimit.is_limited(form.cleaned_data['email']):
+            return self.login_failed(RATE_LIMITED_MESSAGE)
+
         user = authenticate(
             username=form.cleaned_data['email'].strip(),
             password=form.cleaned_data['password'].strip(),
         )
         # only staff users with two-factor auth enabled can log in to the admin app
         if not user or not user.is_staff or not user.enabled_two_factor_settings:
+            ratelimit.record_failure(self.request, form.cleaned_data['email'])
             return self.login_failed()
 
         # the two-factor step is a separate request, so the guid tells it which user is logging in
