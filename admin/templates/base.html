@@ -288,6 +288,7 @@
                       {% endif %}
                   </ul>
               </div>
+          {% endif %}
           {% if perms.osf.change_registrationschema %}
               <li><a role="button" data-toggle="collapse" href="#collapseRegistrationSchemas">
                   <i class='fa fa-caret-down'></i> Registration Schemas
@@ -298,7 +299,6 @@
                       <li><a href="{% url 'registration_schemas:create' %}"><i class='fa fa-link'></i><span> Create</span> </a></li>
                   </ul>
               </div>
-          {% endif %}
           {% endif %}
           {% if perms.osf.view_notification or perms.osf.view_notificationtype or perms.osf.view_notificationsubscription or perms.osf.view_notificationcampaign %}
               <li><a role="button" data-toggle="collapse" href="#collapseNotifications">
@@ -326,7 +326,17 @@
               </div>
           {% endif %}
           {% if perms.osf.view_guid %}
-            <li><a href="{% url 'guids:search' %}"><i class='fa fa-search'></i> <span>Guids</span></a></li>
+              <li>
+                  <a role="button" data-toggle="collapse" href="#collapseGuids"><i class='fa fa-caret-down'></i> Guids </a>
+              </li>
+              <li>
+                  <div class="collapse" id="collapseGuids">
+                      <ul class="sidebar-menu sidebar-menu-inner">
+                          <li><a href="{% url 'guids:search' %}"><i class='fa fa-link'></i> <span>Search Guid</span></a></li>
+                          <li><a href="{% url 'guids:guids_list' %}"><i class='fa fa-link'></i> <span>List Guids</span></a></li>
+                      </ul>
+                  </div>
+              </li>
           {% endif %}
           {% if perms.osf.view_adminlogentry %}
             <li><a href="{% url 'admin_log:list' %}"><i class='fa fa-list'></i> <span>Admin Log</span></a></li>
