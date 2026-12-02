@@ -2,6 +2,11 @@
 
 We follow the CalVer (https://calver.org/) versioning scheme: YY.MINOR.MICRO.
 
+26.28.1 (2026-12-02)
+====================
+
+- Remove unnecessary sentry logs for preprint versioned guid
+
 26.28.0 (2026-12-01)
 ====================
 
