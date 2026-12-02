@@ -486,14 +486,31 @@ CELERY_STRESS_TEST_MAX_TASKS = 20000
 CELERY_STRESS_TEST_RETENTION_DAYS = 30
 
 
+class TaskPriority(enum.IntEnum):
+    """Message priority presets for ordering short and medium tasks within a queue.
+
+    The enum omits LONG_IMPORTANT and LONG_UNIMPORTANT because long-running
+    tasks belong on OSF_LONG. Prefer a preset and adjust it by +1 or -1 only
+    to move a task ahead of or behind other waiting tasks at that preset in
+    the same queue.
+    Keep adjustments within the range from 0 to CeleryConfig.max_task_priority.
+    """
+
+    SHORT_IMPORTANT = 9
+    SHORT_UNIMPORTANT = 3
+    MEDIUM_IMPORTANT = 6
+    MEDIUM_UNIMPORTANT = 0
+
+
 class CeleryConfig:
     """
     Celery Configuration
     http://docs.celeryproject.org/en/latest/userguide/configuration.html
     """
     timezone = 'UTC'
+    max_task_priority = 10
 
-    task_default_queue = 'celery'
+    task_legacy_default_queue = 'celery'
     task_low_queue = 'low'
     task_med_queue = 'med'
     task_high_queue = 'high'
@@ -503,6 +520,13 @@ class CeleryConfig:
     task_external_high_queue = 'external_high'
     task_external_low_queue = 'external_low'
     task_background_migration_queue = 'background_migration'
+
+    task_osf_high_queue = 'OSF_HIGH'  # Time-sensitive OSF workflows.
+    task_osf_external_queue = 'OSF_EXTERNAL'  # Tasks published by external services such as GravyValet.
+    task_osf_short_queue = 'OSF_SHORT'  # Routine short and medium tasks.
+    task_osf_long_queue = 'OSF_LONG'  # Long-running jobs and bulk background work.
+    task_default_queue = 'OSF_DEFAULT'  # Unrouted tasks and operator-triggered maintenance.
+    task_osf_notifications_queue = 'OSF_NOTIFICATIONS'  # Notification emails, digests, and campaigns.
 
     try:
         from kombu import Queue, Exchange
@@ -523,9 +547,9 @@ class CeleryConfig:
                 consumer_arguments={'x-priority': -1},
             ),
             Queue(
-                task_default_queue,
-                Exchange(task_default_queue),
-                routing_key=task_default_queue,
+                task_legacy_default_queue,
+                Exchange(task_legacy_default_queue),
+                routing_key=task_legacy_default_queue,
                 consumer_arguments={'x-priority': 0},
             ),
             Queue(
@@ -569,136 +593,197 @@ class CeleryConfig:
                 routing_key=task_background_migration_queue,
                 consumer_arguments={'x-priority': -1},
             ),
+            Queue(
+                task_osf_high_queue,
+                Exchange(task_osf_high_queue),
+                routing_key=task_osf_high_queue,
+                consumer_arguments={'x-priority': int(os.environ.get('OSF_HIGH_CONSUMER_PRIORITY', 0))},
+                max_priority=max_task_priority,
+            ),
+            Queue(
+                task_osf_external_queue,
+                Exchange(task_osf_external_queue),
+                routing_key=task_osf_external_queue,
+                consumer_arguments={'x-priority': int(os.environ.get('OSF_EXTERNAL_CONSUMER_PRIORITY', 0))},
+                max_priority=max_task_priority,
+            ),
+            Queue(
+                task_osf_short_queue,
+                Exchange(task_osf_short_queue),
+                routing_key=task_osf_short_queue,
+                consumer_arguments={'x-priority': int(os.environ.get('OSF_SHORT_CONSUMER_PRIORITY', 0))},
+                max_priority=max_task_priority,
+            ),
+            Queue(
+                task_osf_long_queue,
+                Exchange(task_osf_long_queue),
+                routing_key=task_osf_long_queue,
+                consumer_arguments={'x-priority': int(os.environ.get('OSF_LONG_CONSUMER_PRIORITY', 0))},
+                max_priority=max_task_priority,
+            ),
+            Queue(
+                task_default_queue,
+                Exchange(task_default_queue),
+                routing_key=task_default_queue,
+                consumer_arguments={'x-priority': int(os.environ.get('OSF_DEFAULT_CONSUMER_PRIORITY', 0))},
+                max_priority=max_task_priority,
+            ),
+            Queue(
+                task_osf_notifications_queue,
+                Exchange(task_osf_notifications_queue),
+                routing_key=task_osf_notifications_queue,
+                consumer_arguments={'x-priority': int(os.environ.get('OSF_NOTIFICATIONS_CONSUMER_PRIORITY', 0))},
+                max_priority=max_task_priority,
+            ),
         )
 
         task_default_exchange_type = 'direct'
 
         task_routes = {
-            # Low-priority tasks
-            'framework.analytics.*': {'queue': 'low'},
-            'framework.celery_tasks.*': {'queue': 'low'},
-            'scripts.osfstorage.usage_audit': {'queue': 'low'},
-            'scripts.stuck_registration_audit': {'queue': 'low'},
-            'scripts.populate_new_and_noteworthy_projects': {'queue': 'low'},
-            'website.search.elastic_search.*': {'queue': 'low'},
-            'scripts.generate_sitemap': {'queue': 'low'},
-            'osf.management.commands.clear_expired_sessions': {'queue': 'low'},
-            'osf.management.commands.restart_stuck_registrations': {'queue': 'low'},
-            'osf.management.commands.delete_withdrawn_or_failed_registration_files': {'queue': 'low'},
-            'osf.management.commands.migrate_pagecounter_data': {'queue': 'low'},
-            'osf.management.commands.migrate_deleted_date': {'queue': 'low'},
-            'osf.management.commands.archive_registrations_on_IA': {'queue': 'low'},
-            'osf.management.commands.sync_doi_metadata': {'queue': 'low'},
-            'osf.management.commands.sync_collection_provider_indices': {'queue': 'low'},
-            'osf.management.commands.sync_datacite_doi_metadata': {'queue': 'low'},
-            'osf.management.commands.populate_branched_from_node': {'queue': 'low'},
-            'osf.management.commands.daily_reporters_go': {'queue': 'low'},
-            'osf.management.commands.monthly_reporters_go': {'queue': 'low'},
-            'osf.management.commands.fetch_cedar_metadata_templates': {'queue': 'low'},
-            'osf.metrics.reporters.*': {'queue': 'low'},
-            'scripts.remove_after_use.merge_notification_subscription_provider_ct': {'queue': 'low'},
-            'management.commands.addon_deleted_date': {'queue': 'low'},
-            'management.commands.daily_reporters_go': {'queue': 'low'},
-            'management.commands.daily_reporter_go': {'queue': 'low'},
-            'management.commands.delete_withdrawn_or_failed_registration_files': {'queue': 'low'},
-            'management.commands.migrate_deleted_date': {'queue': 'low'},
-            'management.commands.migrate_pagecounter_data': {'queue': 'low'},
-            'management.commands.ingest_cedar_metadata_templates': {'queue': 'low'},
-            'management.commands.populate_branched_from': {'queue': 'low'},
-            'osf.management.commands.sync_doi_metadata_command': {'queue': 'low'},
-            'osf.management.commands.sync_preprint_missing_dois': {'queue': 'low'},
-            'osf.management.commands.async_request_identifier_update': {'queue': 'low'},
-            'osf.management.commands.sync_doi_empty_metadata_dataarchive_registrations_command': {'queue': 'low'},
-            'osf.management.commands.resync_preprint_dois_v1': {'queue': 'low'},
+            # OSF_HIGH
+            'api.users.tasks.merge_users': {'queue': task_osf_high_queue},  # Support needs account merges applied promptly.
+            'osf.external.spam.tasks.check_resource_for_domains_async': {'queue': task_osf_high_queue},  # Checks a resource for spam domains promptly.
+            'osf.external.spam.tasks.check_resource_for_spam_postcommit': {'queue': task_osf_high_queue},  # Runs the resource spam check after commit.
+            'osf.management.commands.approve_pending_schema_responses': {'queue': task_osf_high_queue},  # Applies overdue schema approvals.
+            'osf.management.commands.reject_pending_node_requests': {'queue': task_osf_high_queue},  # Resolves pending access requests promptly.
+            'scripts.approve_embargo_terminations': {'queue': task_osf_high_queue},  # Applies pending embargo terminations promptly.
+            'scripts.approve_registrations': {'queue': task_osf_high_queue},  # Publishes eligible registrations promptly.
+            'scripts.check_manual_restart_approval': {'queue': task_osf_high_queue},  # Unblocks an individual registration restart.
+            'scripts.check_manual_restart_approvals_batch': {'queue': task_osf_high_queue},  # Checks restart eligibility across a bounded batch.
+            'scripts.delayed_manual_restart_approval': {'queue': task_osf_high_queue},  # Runs the restart check when its countdown expires.
+            'scripts.embargo_registrations': {'queue': task_osf_high_queue},  # Applies time-sensitive embargo transitions.
+            'scripts.manual_restart_approval_batch': {'queue': task_osf_high_queue},  # Processes approved manual registration restarts.
+            'scripts.retract_registrations': {'queue': task_osf_high_queue},  # Applies scheduled registration retractions.
+            'website.archiver.tasks.archive_addon': {'queue': task_osf_high_queue},  # Prepares a copy payload for registration archiving.
+            'website.archiver.tasks.archive_callback': {'queue': task_osf_high_queue},  # Advances registration archiving after a copy callback.
+            'website.archiver.tasks.archive_node': {'queue': task_osf_high_queue},  # Checks archive size and starts copy chains.
+            'website.archiver.tasks.archive_success': {'queue': task_osf_high_queue},  # Finalizes a completed registration archive.
+            'website.archiver.tasks.stat_addon': {'queue': task_osf_high_queue},  # Pre-copy file counts gate registration archiving.
 
-            # Medium-priority tasks
-            'scripts.triggered_mails': {'queue': 'med'},
-            'scripts.triggered_no_login_email': {'queue': 'med'},
-            'website.mailchimp_utils.*': {'queue': 'med'},
-            'notifications.tasks.*': {'queue': 'med'},
-            'website.collections.tasks.*': {'queue': 'med'},
-            'website.identifiers.tasks.*': {'queue': 'med'},
-            'website.preprints.tasks.*': {'queue': 'med'},
-            'website.project.tasks.*': {'queue': 'med'},
+            # OSF_EXTERNAL
+            'osf.tasks.log_gv_addon': {'queue': task_osf_external_queue},  # GravyValet publishes add-on activity events.
+            'website.identifiers.tasks.task__update_verified_links': {'queue': task_osf_external_queue},  # GravyValet publishes verified-link metadata changes.
 
-            # High-priority tasks
-            'scripts.approve_embargo_terminations': {'queue': 'high'},
-            'scripts.approve_registrations': {'queue': 'high'},
-            'scripts.embargo_registrations': {'queue': 'high'},
-            'scripts.premigrate_created_modified': {'queue': 'high'},
-            'scripts.refresh_addon_tokens': {'queue': 'high'},
-            'scripts.retract_registrations': {'queue': 'high'},
-            'website.archiver.tasks.*': {'queue': 'high'},
-            'scripts.add_missing_identifiers_to_preprints': {'queue': 'high'},
-            'osf.management.commands.approve_pending_schema_responses': {'queue': 'high'},
-            'api.share.utils.*': {'queue': 'high'},
-            'scripts.check_manual_restart_approval': {'queue': 'high'},
-            'scripts.enhanced_stuck_registration_audit': {'queue': 'high'},
-            'scripts.check_manual_restart_approvals_batch': {'queue': 'high'},
-            'scripts.delayed_manual_restart_approval': {'queue': 'high'},
-            'scripts.manual_restart_approval_batch': {'queue': 'high'},
+            # OSF_SHORT
+            'addons.osfstorage.listeners.checkin_files_task': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Releases file checkouts after access is lost.
+            'addons.osfstorage.utils.update_analytics_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # File analytics can be updated later.
+            'admin.files.tasks.purge_file_version_task': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Purges a single file version.
+            'api.caching.tasks.ban_url': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Invalidates a single cached URL.
+            'api.caching.tasks.update_storage_usage_cache': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Storage-usage cache refresh can wait.
+            'api.providers.tasks.monitor_registration_bulk_upload_jobs': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Picks up bulk jobs and delegates creation.
+            'api.providers.tasks.prepare_for_registration_bulk_creation': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Validates and stages bulk registration input.
+            'api.share.utils.share_delete_cedar_metadata_record': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # One CEDAR metadata deletion.
+            'api.share.utils.share_update_cedar_metadata_record': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # One CEDAR metadata publish.
+            'api.users.tasks.confirm_user_ham': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Applies a Support-initiated ham classification.
+            'framework.analytics.increment_user_activity_counters': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Deferrable user activity metrics.
+            'framework.auth.tasks.update_affiliation_for_orcid_sso_users': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Refreshes a user's affiliation after ORCID sign-in.
+            'framework.auth.tasks.update_user_from_activity': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Updates one user's login-related data.
+            'framework.celery_tasks.error_handler': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Records a single task failure.
+            'management.commands.daily_reporter_go': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_UNIMPORTANT.value},  # Runs a deferrable daily report.
+            'management.commands.daily_reporters_go': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Dispatches scheduled daily reporting.
+            'management.commands.deactivate_requested_accounts': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Processes requested account deactivations.
+            'management.commands.registration_schema_metrics': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_UNIMPORTANT.value},  # Scheduled registration metrics can wait.
+            'notifications.tasks.delete_batch': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_UNIMPORTANT.value},  # Deletes expired records in maintenance batches.
+            'notifications.tasks.notifications_cleanup_task': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Schedules deferred notification retention cleanup.
+            'notifications.tasks.remove_subscription_task': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Removes a single node subscription.
+            'notifications.tasks.remove_supplemental_node_from_preprints': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Removes the supplemental-node association.
+            'osf.external.askismet.tasks.submit_ham': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends one ham classification to Akismet.
+            'osf.external.askismet.tasks.submit_spam': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends one spam classification to Akismet.
+            'osf.external.chronos.tasks.update_submissions_status_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Syncs one submission with Chronos.
+            'osf.external.internet_archive.tasks._archive_to_ia': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Deferrable Internet Archive submission.
+            'osf.external.internet_archive.tasks._create_ia_provider_subcollection': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Creates one Internet Archive provider subcollection.
+            'osf.external.internet_archive.tasks._update_ia_metadata': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Deferrable Internet Archive metadata refresh.
+            'osf.management.commands.async_request_identifier_update': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Requests a DOI update for one preprint.
+            'osf.management.commands.monthly_reporters_go.monthly_reporter_do': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_UNIMPORTANT.value},  # Generates a deferrable monthly report.
+            'osf.management.commands.monthly_reporters_go.monthly_reporters_go': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Dispatches scheduled monthly reporting.
+            'osf.management.commands.monthly_reporters_go.schedule_monthly_reporter': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_UNIMPORTANT.value},  # Schedules a deferrable monthly report.
+            'osf.management.commands.reject_pending_collection_submissions': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Applies a collection moderation decision.
+            'osf.management.commands.resync_preprint_dois_v1': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Deferrable DOI resync dispatches work in batches.
+            'osf.management.commands.sync_doi_metadata': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Refreshes metadata for one DOI.
+            'osf.metrics.events.delete_expired_djelme_indexes': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Removes expired analytics indices.
+            'osf.utils.download_telemetry.write_download_event': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Download telemetry can be recorded later.
+            'scripts.disable_removed_beat_tasks': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Housekeeping for obsolete beat schedules.
+            'scripts.stuck_registration_audit': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Diagnostic audit can wait.
+            'website.collections.tasks.on_collection_updated': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Deferrable collection visibility reindex.
+            'website.identifiers.tasks.task__update_doi_metadata_on_change': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Updates DOI metadata for one target.
+            'website.identifiers.tasks.update_doi_metadata_on_change': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches a DOI refresh for one target.
+            'website.identifiers.tasks.update_verified_links': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches the verified-link metadata refresh.
+            'website.mailchimp_utils.subscribe_mailchimp_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends one Mailchimp list subscription.
+            'website.mailchimp_utils.unsubscribe_mailchimp_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends one Mailchimp list unsubscription.
+            'website.preprints.tasks.mint_doi_on_crossref_fail': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Recovers preprint DOI minting after a Crossref failure.
+            'website.preprints.tasks.on_preprint_updated': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Applies a single preprint's update side effects.
+            'website.project.tasks.on_node_updated': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Refreshes metadata after a project change.
+            'website.search.elastic_search.update_collection_submission_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Updates one collection submission search record.
+            'website.search.elastic_search.update_contributors_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # Refreshes contributor search records for one user.
+            'website.search.elastic_search.update_node_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Updates one node search record.
+            'website.search.elastic_search.update_preprint_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Updates one preprint search record.
+            'website.search.elastic_search.update_user_async': {'queue': task_osf_short_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Updates one user search record.
 
-            # Project-ENTER tasks
-            'email.create_campaign_recipients': {'queue': 'project_enter'},
-            'email.start_notification_campaign': {'queue': 'high'},
-            'email.dispatch_campaign': {'queue': 'high'},
-            'email.send_campaign_batch': {'queue': 'project_enter'},
-            'email.process_campaign_retry': {'queue': 'project_enter'},
+            # OSF_LONG
+            'addons.boa.tasks.submit_to_boa': {'queue': task_osf_long_queue},  # Runs a remote query and uploads its results.
+            'addons.osfstorage.listeners.delete_files_task': {'queue': task_osf_long_queue},  # Storage deletion can span a large project.
+            'api.providers.tasks.bulk_create_registrations': {'queue': task_osf_long_queue},  # Creates registrations for an entire upload.
+            'api.share.utils.task__update_share': {'queue': task_osf_long_queue},  # Provider-backed SHARE updates can run unbounded.
+            'management.commands.delete_withdrawn_or_failed_registration_files': {'queue': task_osf_long_queue},  # Cleanup can traverse entire registration file trees.
+            'notifications.tasks.delete_notification_campaign_recipients': {'queue': task_osf_long_queue},  # Recipient cleanup can span many campaigns.
+            'osf.external.spam.tasks.reclassify_domain_references': {'queue': task_osf_long_queue},  # Reclassification can touch many domain references.
+            'osf.management.commands.clear_expired_sessions': {'queue': task_osf_long_queue},  # Deletes all expired sessions and session mappings.
+            'osf.management.commands.restart_stuck_registrations': {'queue': task_osf_long_queue},  # Scans and restarts stuck registrations in bulk.
+            'osf.management.commands.sync_collection_provider_indices': {'queue': task_osf_long_queue},  # Rebuild scope grows with collection providers.
+            'osf.management.commands.sync_doi_empty_metadata_dataarchive_registrations_command': {'queue': task_osf_long_queue},  # Scans and dispatches DataArchive DOI repairs in bulk.
+            'osf.management.commands.sync_doi_metadata_command': {'queue': task_osf_long_queue},  # Scans a range of identifiers and dispatches updates.
+            'osf.management.commands.sync_preprint_missing_dois': {'queue': task_osf_long_queue},  # Scans preprints without a confirmed DOI.
+            'scripts.add_missing_identifiers_to_preprints': {'queue': task_osf_long_queue},  # Scans preprints for missing identifiers.
+            'scripts.enhanced_stuck_registration_audit': {'queue': task_osf_long_queue},  # Scans for stuck registrations without a fixed bound.
+            'scripts.generate_sitemap': {'queue': task_osf_long_queue},  # Scheduled rebuild scans the public sitemap data.
+            'scripts.refresh_addon_tokens': {'queue': task_osf_long_queue},  # Refresh time grows with the connected add-ons.
+            'website.archiver.tasks.force_archive': {'queue': task_osf_long_queue},  # Admin archive request can involve multiple add-ons.
+            'website.archiver.tasks.make_copy_request': {'queue': task_osf_long_queue},  # Archive copy requests can block on the provider.
 
-            # Remote-computing tasks
-            'addons.boa.tasks.submit_to_boa': {'queue': 'remote'},
+            # OSF_DEFAULT
+            'api.share.utils.task__reindex_failed_or_not_indexed_resource_into_share': {'queue': task_default_queue},  # Admin-triggered bulk SHARE reindex.
+            'management.commands.addon_deleted_date': {'queue': task_default_queue},  # Runs a manual add-on timestamp backfill.
+            'management.commands.correct_registration_moderation_states': {'queue': task_default_queue},  # Runs a manual moderation-state repair.
+            'management.commands.data_storage_usage': {'queue': task_default_queue},  # Operator-run storage usage report.
+            'management.commands.ingest_cedar_metadata_templates': {'queue': task_default_queue},  # Operator-triggered CEDAR template import.
+            'management.commands.migrate_deleted_date': {'queue': task_default_queue},  # Runs a manual deleted-timestamp backfill.
+            'management.commands.migrate_pagecounter_data': {'queue': task_default_queue},  # Runs a manual page-counter migration.
+            'management.commands.migrate_registration_responses': {'queue': task_default_queue},  # Runs a manual legacy registration migration.
+            'management.commands.populate_branched_from': {'queue': task_default_queue},  # Runs a manual node lineage backfill.
+            'management.commands.populate_initial_schema_responses': {'queue': task_default_queue},  # Runs a manual historical schema backfill.
+            'management.commands.update_storage_usage': {'queue': task_default_queue},  # Operator-run storage cache backfill.
+            'osf.management.commands.archive_registrations_on_IA': {'queue': task_default_queue},  # Operator-triggered Internet Archive submission.
+            'osf.management.commands.check_crossref_dois': {'queue': task_default_queue},  # Operator-run DOI consistency check.
+            'osf.management.commands.find_spammy_files': {'queue': task_default_queue},  # Operator-run scan for suspicious filenames.
+            'osf.management.commands.sync_datacite_doi_metadata': {'queue': task_default_queue},  # Operator-triggered missing DOI backfill.
+            'scripts.osfstorage.usage_audit': {'queue': task_default_queue},  # Runs an on-demand storage usage audit.
+            'scripts.populate_new_and_noteworthy_projects': {'queue': task_default_queue},  # On-demand featured project refresh can wait.
+            'scripts.premigrate_created_modified': {'queue': task_default_queue},  # Manually dispatches a legacy timestamp backfill.
+            'scripts.premigrate_created_modified.run_sql': {'queue': task_default_queue},  # Executes SQL for the one-off timestamp backfill.
+            'scripts.remove_after_use.merge_notification_subscription_provider_ct': {'queue': task_default_queue},  # Runs a one-off subscription data repair.
+            'stress_testing.simulated_workload': {'queue': task_default_queue},  # Synthetic workload uses the default test queue.
+            'stress_testing.start_celery_stress_test': {'queue': task_default_queue},  # Starts an operator-requested stress test.
+            'stress_testing.cleanup_history': {'queue': task_default_queue},  # Cleans up old stress-test history.
+            'stress_testing.sync_overdue_suites': {'queue': task_default_queue},  # Syncs overdue stress-test suites to the database.
+            'stress_testing.scenario': {'queue': task_default_queue},  # Runs a single stress-test scenario.
 
-            # External tasks
-            'osf.tasks.log_gv_addon': {'queue': 'external_high'},
-            'website.identifiers.tasks.task__update_verified_links': {'queue': 'external_high'},
-            'email.process_sendgrid_campaign_events': {'queue': 'external_low'},
-
-            # Default queue tasks
-            'addons.osfstorage.listeners.checkin_files_task': {'queue': 'celery'},
-            'addons.osfstorage.listeners.delete_files_task': {'queue': 'celery'},
-            'addons.osfstorage.utils.update_analytics_async': {'queue': 'celery'},
-            'admin.files.tasks.purge_file_version_task': {'queue': 'celery'},
-            'api.caching.tasks.ban_url': {'queue': 'celery'},
-            'api.caching.tasks.update_storage_usage_cache': {'queue': 'celery'},
-            'api.providers.tasks.bulk_create_registrations': {'queue': 'celery'},
-            'api.providers.tasks.monitor_registration_bulk_upload_jobs': {'queue': 'celery'},
-            'api.providers.tasks.prepare_for_registration_bulk_creation': {'queue': 'celery'},
-            'api.users.tasks.confirm_user_ham': {'queue': 'celery'},
-            'api.users.tasks.merge_users': {'queue': 'celery'},
-            'framework.auth.tasks.update_affiliation_for_orcid_sso_users': {'queue': 'celery'},
-            'framework.auth.tasks.update_user_from_activity': {'queue': 'celery'},
-            'management.commands.correct_registration_moderation_states': {'queue': 'celery'},
-            'management.commands.data_storage_usage': {'queue': 'celery'},
-            'management.commands.deactivate_requested_accounts': {'queue': 'celery'},
-            'management.commands.migrate_registration_responses': {'queue': 'celery'},
-            'management.commands.populate_initial_schema_responses': {'queue': 'celery'},
-            'management.commands.registration_schema_metrics': {'queue': 'celery'},
-            'management.commands.update_storage_usage': {'queue': 'celery'},
-            'osf.external.askismet.tasks.submit_ham': {'queue': 'celery'},
-            'osf.external.askismet.tasks.submit_spam': {'queue': 'celery'},
-            'osf.external.chronos.tasks.update_submissions_status_async': {'queue': 'celery'},
-            'osf.external.internet_archive.tasks._archive_to_ia': {'queue': 'celery'},
-            'osf.external.internet_archive.tasks._create_ia_provider_subcollection': {'queue': 'celery'},
-            'osf.external.internet_archive.tasks._update_ia_metadata': {'queue': 'celery'},
-            'osf.external.spam.tasks.check_resource_for_domains_async': {'queue': 'celery'},
-            'osf.external.spam.tasks.check_resource_for_spam_postcommit': {'queue': 'celery'},
-            'osf.external.spam.tasks.reclassify_domain_references': {'queue': 'celery'},
-            'osf.management.commands.check_crossref_dois': {'queue': 'celery'},
-            'osf.management.commands.find_spammy_files': {'queue': 'celery'},
-            'osf.management.commands.monthly_reporters_go.monthly_reporter_do': {'queue': 'celery'},
-            'osf.management.commands.monthly_reporters_go.monthly_reporters_go': {'queue': 'celery'},
-            'osf.management.commands.monthly_reporters_go.schedule_monthly_reporter': {'queue': 'celery'},
-            'osf.management.commands.reject_pending_collection_submissions': {'queue': 'celery'},
-            'osf.management.commands.reject_pending_node_requests': {'queue': 'celery'},
-            'osf.metrics.events.delete_expired_djelme_indexes': {'queue': 'celery'},
-            'osf.utils.download_telemetry.write_download_event': {'queue': 'celery'},
-            'scripts.disable_removed_beat_tasks': {'queue': 'celery'},
-            'scripts.premigrate_created_modified.run_sql': {'queue': 'celery'},
-            'stress_testing.cleanup_history': {'queue': 'celery'},
-            'stress_testing.sync_overdue_suites': {'queue': 'celery'},
-            'stress_testing.scenario': {'queue': 'celery'},
-            'stress_testing.simulated_workload': {'queue': 'celery'},
-            'stress_testing.start_celery_stress_test': {'queue': 'celery'},
+            # OSF_NOTIFICATIONS
+            'email.create_campaign_recipients': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.MEDIUM_IMPORTANT.value},  # ENTER controller prepares campaign recipients.
+            'email.dispatch_campaign': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value + 1},  # ENTER controller dispatches send batches.
+            'email.process_campaign_retry': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value + 1},  # ENTER controller schedules retries and completion.
+            'email.process_sendgrid_campaign_events': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Applies SendGrid delivery results.
+            'email.send_campaign_batch': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_UNIMPORTANT.value},  # Sends one ENTER campaign batch.
+            'email.send_campaign_log_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends ENTER status email to campaign staff.
+            'email.start_notification_campaign': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # ENTER controller starts or restarts a campaign.
+            'notifications.tasks.send_moderator_email_task': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends standard moderator email.
+            'notifications.tasks.send_moderators_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches scheduled moderator digests.
+            'notifications.tasks.send_moderators_instant_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches instant moderator digests.
+            'notifications.tasks.send_no_addon_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends scheduled no-add-on emails.
+            'notifications.tasks.send_user_email_task': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends standard user email.
+            'notifications.tasks.send_users_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches scheduled user digests.
+            'notifications.tasks.send_users_instant_digest_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches instant user digests.
+            'scripts.triggered_mails': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Dispatches scheduled triggered emails.
+            'scripts.triggered_no_login_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends an individual no-login email.
         }
 
         task_ignore_result = True
