@@ -611,12 +611,11 @@ class VersionedGuidMixin(GuidMixin):
         try:
             versioned_guid = self.versioned_guids
             if not versioned_guid.exists():
-                # This can happen during the gap AFTER preprint version is created and BEFORE versioned guid is created.
-                # This happens every time recursively inside `.super().save()` when the `preprint.save()` is called for
-                # the first time during preprint creation and new preprint version creation.
-                sentry.log_message(
-                    f'`self.versioned_guids` does not exist: [self={self.pk}, type={type(self).__name__}]'
-                )
+                # During normal work flow, this can happen during the gap AFTER preprint version is created and BEFORE
+                # versioned guid is created. This happens every time recursively inside `.super().save()` when the
+                # `preprint.save()` is called for the first time during preprint creation and new preprint version
+                # creation. Returning `NONE` is the expected behavior so callers who access `._id` can continue.
+                # NOTE: this can also happen if requests are made purposefully with invalid guid via our public API.
                 return None
             _current_versioned_guid = versioned_guid.first()
         except IndexError as e:
