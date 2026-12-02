@@ -650,7 +650,7 @@ def check_external_auth(user):
 
 @block_bing_preview
 @collect_auth
-@must_be_valid_project(preprints_valid=True, groups_valid=True)
+@must_be_valid_project(preprints_valid=True, groups_valid=True, drafts_valid=True)
 def claim_user_registered(auth, node, **kwargs):
     """
     View that prompts user to enter their password in order to claim being a contributor on a project.
@@ -737,7 +737,7 @@ def replace_unclaimed_user_with_registered(user):
     if unreg_user_info:
         unreg_user = OSFUser.load(unreg_user_info['uid'])
         pid = unreg_user_info['pid']
-        node = AbstractNode.load(pid)
+        node = AbstractNode.load(pid) or DraftRegistration.load_active(pid)
         node.replace_contributor(old=unreg_user, new=user)
         node.save()
         status.push_status_message(
@@ -804,9 +804,12 @@ def claim_user_form(auth, **kwargs):
             user.verification_key = generate_verification_key()
             user.save()
             provider = PreprintProvider.load(pid)
+            draft_registration = DraftRegistration.load_active(pid)
             redirect_url = None
             if provider:
                 redirect_url = web_url_for('auth_login', next=provider.landing_url, _absolute=True)
+            elif draft_registration:
+                redirect_url = draft_registration.absolute_url
             else:
                 # Add related claimed tags to user
                 _add_related_claimed_tag_to_user(pid, user)
