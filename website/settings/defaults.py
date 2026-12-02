@@ -497,9 +497,9 @@ class TaskPriority(enum.IntEnum):
     """
 
     SHORT_IMPORTANT = 9
-    SHORT_UNIMPORTANT = 4
-    MEDIUM_IMPORTANT = 7
-    MEDIUM_UNIMPORTANT = 1
+    SHORT_UNIMPORTANT = 3
+    MEDIUM_IMPORTANT = 6
+    MEDIUM_UNIMPORTANT = 0
 
 
 class CeleryConfig:
