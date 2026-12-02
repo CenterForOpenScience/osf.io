@@ -487,6 +487,15 @@ CELERY_STRESS_TEST_RETENTION_DAYS = 30
 
 
 class TaskPriority(enum.IntEnum):
+    """Message priority presets for ordering short and medium tasks within a queue.
+
+    The enum omits LONG_IMPORTANT and LONG_UNIMPORTANT because long-running
+    tasks belong on OSF_LONG. Prefer a preset and adjust it by +1 or -1 only
+    to move a task ahead of or behind other waiting tasks at that preset in
+    the same queue.
+    Keep adjustments within the range from 0 to CeleryConfig.max_task_priority.
+    """
+
     SHORT_IMPORTANT = 9
     SHORT_UNIMPORTANT = 4
     MEDIUM_IMPORTANT = 7
@@ -499,7 +508,7 @@ class CeleryConfig:
     http://docs.celeryproject.org/en/latest/userguide/configuration.html
     """
     timezone = 'UTC'
-    queue_max_priority = 10
+    max_task_priority = 10
 
     task_legacy_default_queue = 'celery'
     task_low_queue = 'low'
@@ -512,13 +521,12 @@ class CeleryConfig:
     task_external_low_queue = 'external_low'
     task_background_migration_queue = 'background_migration'
 
-    task_osf_high_queue = 'OSF_HIGH'
-    task_osf_external_queue = 'OSF_EXTERNAL'
-    task_osf_short_queue = 'OSF_SHORT'
-    task_osf_long_queue = 'OSF_LONG'
-    task_osf_default_queue = 'OSF_DEFAULT'
-    task_default_queue = task_osf_default_queue
-    task_osf_notifications_queue = 'OSF_NOTIFICATIONS'
+    task_osf_high_queue = 'OSF_HIGH'  # Time-sensitive OSF workflows.
+    task_osf_external_queue = 'OSF_EXTERNAL'  # Tasks published by external services such as GravyValet.
+    task_osf_short_queue = 'OSF_SHORT'  # Routine short and medium tasks.
+    task_osf_long_queue = 'OSF_LONG'  # Long-running jobs and bulk background work.
+    task_default_queue = 'OSF_DEFAULT'  # Unrouted tasks and operator-triggered maintenance.
+    task_osf_notifications_queue = 'OSF_NOTIFICATIONS'  # Notification emails, digests, and campaigns.
 
     try:
         from kombu import Queue, Exchange
@@ -590,42 +598,42 @@ class CeleryConfig:
                 Exchange(task_osf_high_queue),
                 routing_key=task_osf_high_queue,
                 consumer_arguments={'x-priority': int(os.environ.get('OSF_HIGH_CONSUMER_PRIORITY', 0))},
-                max_priority=queue_max_priority,
+                max_priority=max_task_priority,
             ),
             Queue(
                 task_osf_external_queue,
                 Exchange(task_osf_external_queue),
                 routing_key=task_osf_external_queue,
                 consumer_arguments={'x-priority': int(os.environ.get('OSF_EXTERNAL_CONSUMER_PRIORITY', 0))},
-                max_priority=queue_max_priority,
+                max_priority=max_task_priority,
             ),
             Queue(
                 task_osf_short_queue,
                 Exchange(task_osf_short_queue),
                 routing_key=task_osf_short_queue,
                 consumer_arguments={'x-priority': int(os.environ.get('OSF_SHORT_CONSUMER_PRIORITY', 0))},
-                max_priority=queue_max_priority,
+                max_priority=max_task_priority,
             ),
             Queue(
                 task_osf_long_queue,
                 Exchange(task_osf_long_queue),
                 routing_key=task_osf_long_queue,
                 consumer_arguments={'x-priority': int(os.environ.get('OSF_LONG_CONSUMER_PRIORITY', 0))},
-                max_priority=queue_max_priority,
+                max_priority=max_task_priority,
             ),
             Queue(
-                task_osf_default_queue,
-                Exchange(task_osf_default_queue),
-                routing_key=task_osf_default_queue,
+                task_default_queue,
+                Exchange(task_default_queue),
+                routing_key=task_default_queue,
                 consumer_arguments={'x-priority': int(os.environ.get('OSF_DEFAULT_CONSUMER_PRIORITY', 0))},
-                max_priority=queue_max_priority,
+                max_priority=max_task_priority,
             ),
             Queue(
                 task_osf_notifications_queue,
                 Exchange(task_osf_notifications_queue),
                 routing_key=task_osf_notifications_queue,
                 consumer_arguments={'x-priority': int(os.environ.get('OSF_NOTIFICATIONS_CONSUMER_PRIORITY', 0))},
-                max_priority=queue_max_priority,
+                max_priority=max_task_priority,
             ),
         )
 
@@ -715,7 +723,6 @@ class CeleryConfig:
             'addons.boa.tasks.submit_to_boa': {'queue': task_osf_long_queue},  # Runs a remote query and uploads its results.
             'addons.osfstorage.listeners.delete_files_task': {'queue': task_osf_long_queue},  # Storage deletion can span a large project.
             'api.providers.tasks.bulk_create_registrations': {'queue': task_osf_long_queue},  # Creates registrations for an entire upload.
-            'api.share.utils.task__reindex_failed_or_not_indexed_resource_into_share': {'queue': task_osf_long_queue},  # Bulk SHARE reindex may scan many resources.
             'api.share.utils.task__update_share': {'queue': task_osf_long_queue},  # Provider-backed SHARE updates can run unbounded.
             'management.commands.delete_withdrawn_or_failed_registration_files': {'queue': task_osf_long_queue},  # Cleanup can traverse entire registration file trees.
             'notifications.tasks.delete_notification_campaign_recipients': {'queue': task_osf_long_queue},  # Recipient cleanup can span many campaigns.
@@ -734,6 +741,7 @@ class CeleryConfig:
             'website.archiver.tasks.make_copy_request': {'queue': task_osf_long_queue},  # Archive copy requests can block on the provider.
 
             # OSF_DEFAULT
+            'api.share.utils.task__reindex_failed_or_not_indexed_resource_into_share': {'queue': task_default_queue},  # Admin-triggered bulk SHARE reindex.
             'management.commands.addon_deleted_date': {'queue': task_default_queue},  # Runs a manual add-on timestamp backfill.
             'management.commands.correct_registration_moderation_states': {'queue': task_default_queue},  # Runs a manual moderation-state repair.
             'management.commands.data_storage_usage': {'queue': task_default_queue},  # Operator-run storage usage report.
