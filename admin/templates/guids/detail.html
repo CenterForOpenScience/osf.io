@@ -17,6 +17,7 @@
             <tbody>
                 <tr><th>Guid</th><td>{{ guid_id }}</td></tr>
                 <tr><th>Created</th><td>{{ guid.created }}</td></tr>
+                <tr><th>Modified</th><td>{{ guid.modified }}</td></tr>
                 <tr>
                     <th>Points to</th>
                     <td>
@@ -31,8 +32,29 @@
                         {% endif %}
                     </td>
                 </tr>
+                <tr><th>Content Type</th><td>{{ content_type }}</td></tr>
+                <tr><th>Redirect URL</th><td>{{ redirect_url|default:'—' }}</td></tr>
+                <tr><th>Creator</th><td>{{ creator }}</td></tr>
             </tbody>
         </table>
+        {% if perms.osf.remove_guid and can_edit_redirect_url %}
+            <h3>Edit Redirect URL</h3>
+            <form method="post" action="{% url 'guids:redirect_url' guid=guid_id %}">
+                {% csrf_token %}
+                <div class="form-group">
+                    <label for="{{ redirect_form.redirect_url.id_for_label }}">{{ redirect_form.redirect_url.label }}:</label>
+                    {{ redirect_form.redirect_url }}
+                    <p class="help-block">Leave empty to remove the redirect.</p>
+                </div>
+                <div class="form-group">
+                    <label for="{{ redirect_form.justification.id_for_label }}">{{ redirect_form.justification.label }}:</label>
+                    {{ redirect_form.justification }}
+                    <p class="help-block">Required when the redirect URL is changed.</p>
+                </div>
+                <input class="btn btn-primary" type="submit" value="Update redirect URL" />
+            </form>
+            <hr>
+        {% endif %}
         {% if perms.osf.remove_guid and can_reassign and not reassign_enabled %}
             <button type="button" class="btn btn-danger" disabled title="Guid reassignment is temporarily disabled">Remove and reassign guid</button>
             <p class="text-muted">Guid reassignment is temporarily disabled.</p>

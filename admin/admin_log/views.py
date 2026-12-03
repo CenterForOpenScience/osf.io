@@ -33,6 +33,7 @@ ACTION_LABELS = {
     ale.FILE_REMOVED: 'File Removed',
     ale.FILE_VERSION_REMOVED: 'File Version Removed',
     ale.REMOVE_GUID: 'Remove Guid',
+    ale.UPDATE_GUID_REDIRECT_URL: 'Guid Redirect URL Updated',
 }
 
 

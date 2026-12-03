@@ -9,4 +9,5 @@ urlpatterns = [
     re_path(r'^guids_list/$', views.GuidListView.as_view(), name='guids_list'),
     re_path(r'^(?P<guid>[a-z0-9]+(?:_v[0-9]+)?)/$', views.GuidDetailView.as_view(), name='detail'),
     re_path(r'^(?P<guid>[a-z0-9]+)/reassign/$', views.GuidReassignView.as_view(), name='reassign'),
+    re_path(r'^(?P<guid>[a-z0-9]+)/redirect_url/$', views.GuidRedirectUrlView.as_view(), name='redirect_url'),
 ]
