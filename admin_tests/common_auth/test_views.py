@@ -1,4 +1,3 @@
-import datetime
 from unittest import mock
 import pytest
 
@@ -32,6 +31,7 @@ from admin.common_auth.views import (
     AdminUserStaffChange,
     AdminUserSuperuserRevoke,
 )
+from admin.common_auth import ratelimit
 from admin.common_auth.forms import UserRegistrationForm
 from django.contrib.messages.storage.fallback import FallbackStorage
 
@@ -47,7 +47,7 @@ def patch_messages(request):
 def use_local_rate_limit_cache(testcase):
     """Counts failed admin logins in the in-memory cache, as tests have no Redis, and starts the test
     with no failures counted, as the in-memory cache lasts for the whole test process"""
-    patcher = mock.patch.object(admin_settings, 'ADMIN_LOGIN_RATE_LIMIT_CACHE', 'default')
+    patcher = mock.patch.object(admin_settings, 'LOGIN_RATE_LIMIT_CACHE', 'default')
     patcher.start()
     testcase.addCleanup(patcher.stop)
     caches['default'].clear()
@@ -413,7 +413,7 @@ class TestLoginRateLimit(AdminTestCase):
         self.user.save()
         TwoFactorUserSettings.objects.create(owner=self.user, is_confirmed=True)
 
-        patcher = mock.patch.object(admin_settings, 'ADMIN_LOGIN_RATE_LIMIT', self.LIMIT)
+        patcher = mock.patch.object(admin_settings, 'LOGIN_RATE_LIMIT', self.LIMIT)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -484,6 +484,13 @@ class TestLoginRateLimit(AdminTestCase):
         message_error.assert_called_once_with(request, RATE_LIMITED_MESSAGE)
         self.assert_password_step_passes()
 
+    def test_each_email_of_an_account_has_its_own_counter(self):
+        self.user.emails.create(address='second@example.com')
+        self.fail_password_step(self.LIMIT, email='second@example.com')
+        _, request, message_error, _ = self.post_login({'email': 'second@example.com', 'password': '1234'})
+        message_error.assert_called_once_with(request, RATE_LIMITED_MESSAGE)
+        self.assert_password_step_passes()
+
     def test_success_does_not_clear_counter(self):
         self.fail_password_step(self.LIMIT - 1)
         self.assert_password_step_passes()
@@ -491,7 +498,7 @@ class TestLoginRateLimit(AdminTestCase):
         self.assert_password_step_refused()
 
     def test_counter_expires_after_window(self):
-        window = admin_settings.ADMIN_LOGIN_RATE_LIMIT_WINDOW
+        window = admin_settings.LOGIN_RATE_LIMIT_WINDOW
         with mock.patch('time.time', return_value=1_000_000):
             self.fail_password_step(self.LIMIT)
             self.assert_password_step_refused()
@@ -508,15 +515,43 @@ class TestLoginRateLimit(AdminTestCase):
         message_error.assert_not_called()
         mocked_login.assert_called_once_with(request, self.user)
 
-    def test_two_factor_failures_are_not_counted(self):
-        for _ in range(self.LIMIT):
-            _, request, message_error, _ = self.post_login(self.two_factor_data(), valid_code=False)
+    def fail_two_factor_step(self, times, **overrides):
+        for _ in range(times):
+            _, request, message_error, _ = self.post_login(self.two_factor_data(**overrides), valid_code=False)
             message_error.assert_called_once_with(request, LOGIN_ERROR_MESSAGE)
+
+    def test_two_factor_failures_are_counted(self):
+        # the two-factor form has no email, so its failures count for the user's primary email
+        self.fail_two_factor_step(self.LIMIT)
+        self.assert_password_step_refused()
+
+    def test_two_factor_and_password_failures_share_a_counter(self):
+        self.fail_password_step(1)
+        self.fail_two_factor_step(self.LIMIT - 1)
+        self.assert_password_step_refused()
+
+    def test_too_long_email_is_refused_without_counting(self):
+        email = 'x' * 256
+        _, request, message_error, _ = self.post_login({'email': email, 'password': 'wrong'})
+        message_error.assert_called_once_with(request, LOGIN_ERROR_MESSAGE)
+        self.mocked_authenticate.assert_not_called()
+        assert caches['default'].get(ratelimit.counter_key(email)) is None
+
+    def test_refused_and_successful_logins_are_not_counted(self):
+        self.assert_password_step_passes()
+        assert caches['default'].get(ratelimit.counter_key(self.user.username)) is None
+        self.fail_password_step(self.LIMIT)
+        self.assert_password_step_refused()
+        assert caches['default'].get(ratelimit.counter_key(self.user.username)) == self.LIMIT
+
+    def test_two_factor_failures_without_valid_admin_login_id_are_not_counted(self):
+        # anyone can post a staff user's guid, so these must not use up that user's counter
+        self.fail_two_factor_step(self.LIMIT, admin_login_id='forged')
         self.assert_password_step_passes()
 
 
 class TestLoginRateLimitNotification(AdminTestCase):
-    """The failure that brings the counter to the limit emails ADMIN_LOGIN_RATE_LIMIT_NOTIFY_EMAIL"""
+    """The failure that brings the counter to the limit emails LOGIN_RATE_LIMIT_NOTIFY_EMAIL"""
 
     LIMIT = 3
     NOTIFY_EMAIL = 'security@example.com'
@@ -529,9 +564,9 @@ class TestLoginRateLimitNotification(AdminTestCase):
         self.user.save()
         TwoFactorUserSettings.objects.create(owner=self.user, is_confirmed=True)
         # populating only creates missing types, so a test database that has an older version keeps it
-        populate_notification_types(restore_one=NotificationTypeEnum.DESK_ADMIN_LOGIN_RATE_LIMITED.value)
+        populate_notification_types(restore_one=NotificationTypeEnum.DESK_LOGIN_RATE_LIMITED.value)
 
-        for name, value in (('ADMIN_LOGIN_RATE_LIMIT', self.LIMIT), ('ADMIN_LOGIN_RATE_LIMIT_NOTIFY_EMAIL', self.NOTIFY_EMAIL)):
+        for name, value in (('LOGIN_RATE_LIMIT', self.LIMIT), ('LOGIN_RATE_LIMIT_NOTIFY_EMAIL', self.NOTIFY_EMAIL)):
             patcher = mock.patch.object(admin_settings, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -539,29 +574,27 @@ class TestLoginRateLimitNotification(AdminTestCase):
     # reuse the helpers of TestLoginRateLimit without running its tests again
     post_login = TestLoginView.post_login
     password_data = TestLoginView.password_data
+    two_factor_data = TestLoginView.two_factor_data
     fail_password_step = TestLoginRateLimit.fail_password_step
+    fail_two_factor_step = TestLoginRateLimit.fail_two_factor_step
     assert_password_step_refused = TestLoginRateLimit.assert_password_step_refused
 
     def test_notifies_when_failure_reaches_limit(self):
-        # the first failure starts the window: the email is locked until the window ends
-        first_failure = datetime.datetime(2026, 12, 2, 14, 0, 0, tzinfo=datetime.timezone.utc)
-        with mock.patch('admin.common_auth.ratelimit.timezone.now', return_value=first_failure):
-            self.fail_password_step(1, email='nobody@example.com', remote_addr='198.51.100.1')
-        self.fail_password_step(self.LIMIT - 2, email='nobody@example.com', remote_addr='198.51.100.1')
+        self.fail_password_step(self.LIMIT - 1, email='nobody@example.com', remote_addr='198.51.100.1')
         with capture_notifications() as notifications:
             self.fail_password_step(1, email='  Nobody@Example.com', remote_addr='203.0.113.9')
 
         assert len(notifications['emits']) == 1
         emit = notifications['emits'][0]
-        assert emit['type'] == NotificationTypeEnum.DESK_ADMIN_LOGIN_RATE_LIMITED.value
+        assert emit['type'] == NotificationTypeEnum.DESK_LOGIN_RATE_LIMITED.value
         assert emit['kwargs']['destination_address'] == self.NOTIFY_EMAIL
         # capture_notifications adds the base template's defaults to the context when it renders it
         assert {
             'failed_login_counts': self.LIMIT,
-            'window_minutes': admin_settings.ADMIN_LOGIN_RATE_LIMIT_WINDOW // 60,
+            'window_minutes': admin_settings.LOGIN_RATE_LIMIT_WINDOW // 60,
             'ip': '203.0.113.9',
             'email': 'nobody@example.com',
-            'locked_until': (first_failure + datetime.timedelta(seconds=admin_settings.ADMIN_LOGIN_RATE_LIMIT_WINDOW)).strftime('%Y-%m-%d %H:%M:%S UTC'),
+            'login_view': 'OSF admin',
         }.items() <= emit['kwargs']['event_context'].items()
 
     def test_email_says_what_happened(self):
@@ -569,16 +602,16 @@ class TestLoginRateLimitNotification(AdminTestCase):
             self.fail_password_step(self.LIMIT, email='nobody@example.com', remote_addr='203.0.113.9')
 
         # from the database rather than .instance, which can be a copy cached by an earlier test
-        notification_type = NotificationType.objects.get(name=NotificationTypeEnum.DESK_ADMIN_LOGIN_RATE_LIMITED.value)
+        notification_type = NotificationType.objects.get(name=NotificationTypeEnum.DESK_LOGIN_RATE_LIMITED.value)
         event_context = notifications['emits'][0]['kwargs']['event_context']
         rendered = _render_email_html(notification_type, event_context)
         assert f'{self.LIMIT} failed logins' in rendered
         assert '203.0.113.9' in rendered
         assert 'nobody@example.com' in rendered
-        assert f'refused until {event_context["locked_until"]}' in rendered
-        assert event_context['locked_until'].endswith(' UTC')
+        assert f'refused for up to {admin_settings.LOGIN_RATE_LIMIT_WINDOW // 60} minutes from now' in rendered
+        assert 'the last of them at the OSF admin login' in rendered
         assert notification_type.subject.format(**event_context) == (
-            f'[auto] Admin app login locked for nobody@example.com after {self.LIMIT} failed logins'
+            f'[auto] OSF admin login locked for nobody@example.com after {self.LIMIT} failed logins'
         )
 
     def test_does_not_notify_below_limit(self):
@@ -601,7 +634,7 @@ class TestLoginRateLimitNotification(AdminTestCase):
         assert emails == [self.user.username, 'nobody@example.com']
 
     def test_notifies_again_in_next_window(self):
-        window = admin_settings.ADMIN_LOGIN_RATE_LIMIT_WINDOW
+        window = admin_settings.LOGIN_RATE_LIMIT_WINDOW
         with capture_notifications() as notifications:
             with mock.patch('time.time', return_value=1_000_000):
                 self.fail_password_step(self.LIMIT)
@@ -610,10 +643,17 @@ class TestLoginRateLimitNotification(AdminTestCase):
         assert len(notifications['emits']) == 2
 
     def test_no_notification_without_address(self):
-        with mock.patch.object(admin_settings, 'ADMIN_LOGIN_RATE_LIMIT_NOTIFY_EMAIL', ''):
+        with mock.patch.object(admin_settings, 'LOGIN_RATE_LIMIT_NOTIFY_EMAIL', ''):
             with capture_notifications(expect_none=True):
                 self.fail_password_step(self.LIMIT)
         self.assert_password_step_refused()
+
+    def test_notifies_when_two_factor_failure_reaches_limit(self):
+        self.fail_password_step(self.LIMIT - 1)
+        with capture_notifications() as notifications:
+            self.fail_two_factor_step(1)
+        assert len(notifications['emits']) == 1
+        assert notifications['emits'][0]['kwargs']['event_context']['email'] == self.user.username.lower()
 
     def test_failure_to_notify_does_not_fail_login(self):
         with mock.patch('osf.models.notification_type.NotificationType.emit', side_effect=Exception('mail is down')):

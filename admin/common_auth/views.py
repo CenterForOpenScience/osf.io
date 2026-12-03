@@ -64,7 +64,7 @@ class LoginView(FormView):
         )
         # only staff users with two-factor auth enabled can log in to the admin app
         if not user or not user.is_staff or not user.enabled_two_factor_settings:
-            ratelimit.record_failure(self.request, form.cleaned_data['email'])
+            ratelimit.record_failure(self.request, form.cleaned_data['email'], ratelimit.View.ADMIN)
             return self.login_failed()
 
         # the two-factor step is a separate request, so the guid tells it which user is logging in
@@ -89,6 +89,7 @@ class LoginView(FormView):
 
         two_factor_settings = user.enabled_two_factor_settings
         if not two_factor_settings or not two_factor_settings.verify_code(form.cleaned_data['code']):
+            ratelimit.record_failure(self.request, user.username, ratelimit.View.ADMIN)
             return self.login_failed()
 
         # during 2FA step we don't authenticate user via authenticate(),

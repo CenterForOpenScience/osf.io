@@ -34,7 +34,7 @@ class NotificationTypeEnum(str, Enum):
     DESK_ARCHIVE_JOB_UNCAUGHT_ERROR = 'desk_archive_job_uncaught_error'
     DESK_CROSSREF_ERROR = 'desk_crossref_error'
     DESK_MODERATOR_SPAM_REPORT = 'desk_moderator_spam_report'
-    DESK_ADMIN_LOGIN_RATE_LIMITED = 'desk_admin_login_rate_limited'
+    DESK_LOGIN_RATE_LIMITED = 'desk_login_rate_limited'
 
     # User notifications
     USER_PENDING_VERIFICATION = 'user_pending_verification'
