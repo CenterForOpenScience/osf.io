@@ -5,7 +5,13 @@ from django.http import Http404
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
 
-from admin.guids.views import GuidDetailView, GuidReassignView, GuidRedirectUrlView, GuidSearchView
+from admin.guids.views import (
+    GuidDetailView,
+    GuidReassignView,
+    GuidSearchView,
+    GuidListView,
+    GuidRedirectUrlView,
+)
 from osf.migrations import update_admin_permissions
 from osf.models import AdminLogEntry, Guid
 from osf.models.admin_log_entry import REMOVE_GUID, UPDATE_GUID_REDIRECT_URL
@@ -227,3 +233,56 @@ class TestGuidRedirectUrlView(AdminTestCase):
         self._post(user_in_group('remove_guid'), {'redirect_url': 'not a url', 'justification': 'x'})
         self.guid.refresh_from_db()
         assert self.guid.redirect_url is None
+
+
+class TestGuidListView(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('guids:guids_list')
+        self.with_redirect = self._make_guid('https://example.com/moved', automatic=True)
+        # a guid with a null redirect url, which the list must leave out
+        self.no_redirect = Guid.objects.get(_id=NodeFactory()._id)
+
+    def _make_guid(self, redirect_url, automatic=False):
+        guid = Guid.objects.get(_id=NodeFactory()._id)
+        guid.redirect_url = redirect_url
+        guid.redirect_automatically = automatic
+        guid.save()
+        return guid
+
+    def _get(self, user, query=None):
+        request = RequestFactory().get(self.url, query or {})
+        request.user = user
+        return GuidListView.as_view()(request)
+
+    def _listed_ids(self, response):
+        return [guid._id for guid in response.context_data['guids']]
+
+    def test_requires_view_guid(self):
+        request = RequestFactory().get(self.url)
+        request.user = user_in_group('osf_admin')
+        with pytest.raises(PermissionDenied):
+            GuidListView.as_view()(request)
+
+    def test_lists_only_guids_with_redirect_url(self):
+        self._make_guid('')
+        response = self._get(user_in_group('remove_guid'))
+        assert self._listed_ids(response) == [self.with_redirect._id]
+
+    def test_permitted_user_gets_200(self):
+        response = self._get(user_in_group('remove_guid'))
+        assert response.status_code == 200
+
+    def test_lists_guids_with_automatic_redirect_off(self):
+        manual = self._make_guid('https://example.com/manual')
+        response = self._get(user_in_group('remove_guid'))
+        guids = {guid._id: guid for guid in response.context_data['guids']}
+        assert set(guids) == {self.with_redirect._id, manual._id}
+        assert guids[self.with_redirect._id].redirect_automatically is True
+        assert guids[manual._id].redirect_automatically is False
+
+    def test_search_matches_redirect_url_and_guid(self):
+        user = user_in_group('remove_guid')
+        assert self._listed_ids(self._get(user, {'q': 'example.com/moved'})) == [self.with_redirect._id]
+        assert self._listed_ids(self._get(user, {'q': self.with_redirect._id.upper()})) == [self.with_redirect._id]
+        assert self._listed_ids(self._get(user, {'q': 'no-such-thing'})) == []
