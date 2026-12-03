@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 @run_postcommit(once_per_request=False, celery=True)
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def increment_user_activity_counters(user_id, action, date_string):
     from osf.models import UserActivityCounter
     return UserActivityCounter.increment(user_id, action, date_string)

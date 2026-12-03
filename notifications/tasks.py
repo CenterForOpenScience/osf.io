@@ -433,7 +433,7 @@ def get_users_emails(message_freq):
 
 
 @run_postcommit(once_per_request=False, celery=True)
-@celery_app.task(max_retries=5, default_retry_delay=60)
+@celery_app.task
 def remove_supplemental_node_from_preprints(node_id):
     AbstractNode = apps.get_model('osf.AbstractNode')
 
@@ -442,7 +442,7 @@ def remove_supplemental_node_from_preprints(node_id):
 
 
 @run_postcommit(once_per_request=False, celery=True)
-@celery_app.task(max_retries=5, default_retry_delay=60)
+@celery_app.task
 def remove_subscription_task(node_id):
     from django.contrib.contenttypes.models import ContentType
     AbstractNode = apps.get_model('osf.AbstractNode')

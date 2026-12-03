@@ -7,7 +7,9 @@ from framework.postcommit_tasks.handlers import run_postcommit
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from osf.external.askismet.client import AkismetClient
+from osf.external.askismet.exceptions import AkismetClientError
 from osf.external.oopspam.client import OOPSpamClient
+from osf.external.oopspam.exceptions import OOPSpamClientError
 from osf.utils.fields import ensure_str
 from website import settings
 
@@ -166,7 +168,12 @@ def check_resource_with_spam_services(resource, content, author, author_email, r
         preprints_to_flag = creator.preprints.filter(is_public=True, deleted__isnull=True)
 
     for client in spam_clients:
-        is_spam, details = client.check_content(**kwargs)
+        try:
+            is_spam, details = client.check_content(**kwargs)
+        except (requests.RequestException, AkismetClientError, OOPSpamClientError) as e:
+            # A spam service that can't be reached or answers with an error shouldn't fail the task or skip the other service
+            sentry.log_exception(e)
+            continue
         if not is_spam:
             continue
 
@@ -213,7 +220,7 @@ def check_resource_with_spam_services(resource, content, author, author_email, r
 
 
 @run_postcommit(once_per_request=False, celery=True)
-@celery_app.task(ignore_results=False, max_retries=5, default_retry_delay=60)
+@celery_app.task(ignore_results=False)
 def check_resource_for_spam_postcommit(guid, content, author, author_email, request_headers):
     from osf.models import Guid, OSFUser, Registration
 
@@ -258,7 +265,7 @@ def check_resource_for_spam_postcommit(guid, content, author, author_email, requ
         resource.check_spam_user(user, domains=list(spammy_domains))
 
 
-@celery_app.task(ignore_results=False, max_retries=5, default_retry_delay=60)
+@celery_app.task(ignore_results=False)
 def check_resource_for_domains_async(guid, content):
     from osf.models import Guid
 

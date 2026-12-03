@@ -12,7 +12,7 @@ CROSSREF_FAIL_RETRY_DELAY = 12 * 60 * 60
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(ignore_results=True, max_retries=5, default_retry_delay=60)
+@celery_app.task(ignore_results=True)
 def on_preprint_updated(preprint_id, saved_fields=None, **kwargs):
     # WARNING: Only perform Read-Only operations in an asynchronous task, until Repeatable Read/Serializable
     # transactions are implemented in View and Task application layers.
