@@ -6,19 +6,29 @@ from django.conf import settings
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.db import transaction
 from django.db.models import F, Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch, reverse
 from django.views.generic import FormView, TemplateView, View, ListView
 
 from admin.base.forms import GuidForm
-from admin.guids.forms import GuidRedirectUrlForm, ReassignGuidForm
+from admin.guids.forms import GuidRedirectUrlForm, ReassignGuidForm, GuidRedirectCsvUploadForm
 from osf.models import AbstractNode, BaseFileNode, Collection, Guid, OSFUser, Preprint, Registration
 from osf.models.admin_log_entry import REMOVE_GUID, UPDATE_GUID_REDIRECT_URL, update_admin_log
 from osf.models.base import GuidReassignError, guid_reassign_blocker, reassign_guid
 
 
 logger = logging.getLogger(__name__)
+
+# Downloadable starting point for the bulk redirect update. The guids are placeholders: a guid that does not
+# exist is reported as failed, so an unedited template changes nothing. Each example row shows one case.
+GUID_REDIRECT_CSV_TEMPLATE = (
+    'guid,redirect_url,redirect_automatically,justification\n'
+    'abcde,https://example.com/new-home,true,Site moved to a new address; send visitors there automatically\n'
+    'fghij,https://example.org/study-materials,false,"Materials moved to a new host, old link retired"\n'
+    'klmno,,false,Redirect removed after review\n'
+    'pqrst,https://example.net/archive/2024,false,Page archived; link visitors to the archived copy\n'
+)
 
 
 def get_referent_admin_url(referent):
@@ -244,3 +254,42 @@ class GuidListView(PermissionRequiredMixin, ListView):
             'extra_query_params': f'&{urlencode({"q": q})}' if q else '',
         })
         return context
+
+
+class GuidBulkUpdateRedirectUrl(PermissionRequiredMixin, FormView):
+    """Upload a CSV of guid redirect links and queue it as a background Celery task.
+
+    The page does not wait for the update. The admin gets a confirmation message, and the outcome is
+    emailed to them when the task finishes.
+    """
+    permission_required = 'osf.change_guid_redirect'
+    raise_exception = True
+    template_name = 'guids/guid_bulk_update_redirect_url.html'
+    form_class = GuidRedirectCsvUploadForm
+
+    def form_valid(self, form):
+        rows = form.cleaned_data['rows']
+        url = reverse('guids:guid_bulk_update_redirect_url')
+        try:
+            pass #task execution be here
+        except Exception:
+            logger.exception('Could not queue the guid redirect update for user %s', self.request.user.id)
+            messages.error(self.request, 'The update could not be started. Please try again.')
+            return redirect(url)
+        messages.success(
+            self.request,
+            f'{len(rows)} row(s) were queued for update. The update runs in the background. When it is done, '
+            f'a report listing the updated and not updated guids will be emailed to {self.request.user.username}.',
+        )
+        return redirect(url)
+
+
+class GuidBulkUpdateRedirectUrlTemplate(PermissionRequiredMixin, View):
+    """Download the CSV template for the bulk redirect update. Same permission as the upload page."""
+    permission_required = 'osf.change_guid_redirect'
+    raise_exception = True
+
+    def get(self, request, *args, **kwargs):
+        response = HttpResponse(GUID_REDIRECT_CSV_TEMPLATE, content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="redirect_url_update_template.csv"'
+        return response

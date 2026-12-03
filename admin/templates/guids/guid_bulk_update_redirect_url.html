@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}
+    <title>OSF Admin | Bulk update redirect URLs</title>
+{% endblock title %}
+{% block content %}
+    <div class="container-fluid">
+        {% if messages %}
+            <ul class="messages">
+                {% for message in messages %}
+                    <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+
+        <h2>Bulk update guid redirect URLs</h2>
+
+        <p>
+            Upload a CSV file to set the redirect link of many guids at once. The update runs in the background, so
+            you do not need to keep this page open. When it is done, a report listing the guids that were updated and
+            the ones that were not (with the reason) is emailed to you. Each row is applied on its own: a row that
+            fails is reported with the reason, and the other rows are still applied. Every change is recorded in the
+            admin log with its justification, the previous URL and the new URL.
+        </p>
+
+        <h3>CSV template</h3>
+        <p>
+            <a href="{% url 'guids:guid_bulk_update_redirect_url_template' %}" class="btn btn-default">Download CSV template</a>
+        </p>
+        <p>
+            The template has one example row for each case: a redirect with <code>redirect_automatically</code> set
+            to <code>true</code>, a redirect set to <code>false</code>, a row that removes a redirect, and a
+            justification that contains a comma (it is wrapped in double quotes). The guids are placeholders. Replace
+            them with real guids before you upload the file. A placeholder guid that does not exist is reported as
+            failed, and no other row is affected.
+        </p>
+
+        <h3>CSV format</h3>
+        <p>The first line must be this header, with these four columns:</p>
+        <ul>
+            <li><strong>guid</strong>: the guid to update, for example <code>abcde</code>.</li>
+            <li><strong>redirect_url</strong>: the new redirect URL. Leave it blank to remove the existing redirect.</li>
+            <li><strong>redirect_automatically</strong>: <code>true</code> or <code>false</code>. Blank is treated as <code>false</code>.</li>
+            <li><strong>justification</strong>: required on every row, including rows that remove a redirect.</li>
+        </ul>
+        <pre>guid,redirect_url,redirect_automatically,justification
+abcde,https://example.com/new-home,false,Moved to the new site
+fghij,,false,Redirect removed after review</pre>
+        <p>
+            Preprint guids that are given a redirect URL always redirect automatically. For a preprint row with a
+            redirect URL, the redirect_automatically column is ignored and the redirect is set to automatic.
+        </p>
+        <p>The file must be UTF-8 encoded, no larger than 2 MB, and contain at most 2,000 data rows.</p>
+
+        <h3>Upload</h3>
+        <form action="{% url 'guids:guid_bulk_update_redirect_url' %}" method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% for error in form.non_field_errors %}
+                <p class="text-danger">{{ error }}</p>
+            {% endfor %}
+            {% for error in form.csv_file.errors %}
+                <p class="text-danger">{{ error }}</p>
+            {% endfor %}
+            <div class="form-group">
+                {{ form.csv_file }}
+            </div>
+            <input type="submit" class="btn btn-primary" value="Upload and update" />
+        </form>
+    </div>
+{% endblock content %}

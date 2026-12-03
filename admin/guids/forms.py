@@ -1,4 +1,30 @@
 from django import forms
+from osf.utils.guid_redirect import MAX_GUID_REDIRECT_BATCH_SIZE, parse_guid_redirect_csv
+
+
+MAX_GUID_REDIRECT_CSV_BYTES = 2 * 1024 * 1024  # 2 MB; 2,000 rows
+
+
+class GuidRedirectCsvUploadForm(forms.Form):
+    csv_file = forms.FileField(
+        label='CSV file',
+        widget=forms.ClearableFileInput(attrs={'accept': '.csv,text/csv', 'class': 'form-control'}),
+    )
+
+    def clean_csv_file(self):
+        upload = self.cleaned_data['csv_file']
+        if upload.size > MAX_GUID_REDIRECT_CSV_BYTES:
+            raise forms.ValidationError('The file is larger than 2 MB.')
+        try:
+            rows = parse_guid_redirect_csv(upload.read())
+        except ValueError as error:
+            raise forms.ValidationError(str(error))
+        if len(rows) > MAX_GUID_REDIRECT_BATCH_SIZE:
+            raise forms.ValidationError(
+                f'The file has {len(rows)} rows; the maximum is {MAX_GUID_REDIRECT_BATCH_SIZE}.'
+            )
+        self.cleaned_data['rows'] = rows
+        return upload
 
 
 class ReassignGuidForm(forms.Form):
