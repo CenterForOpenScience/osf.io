@@ -24,12 +24,12 @@ pytestmark = pytest.mark.django_db
 def suite():
     return Suite.objects.create(config={
         'name': 'Test suite', 'total_duration': 1, 'max_total_rate': 10,
-        'workloads': [{'name': 'I/O', 'mode': 'io', 'queue': 'celery', 'rate': 10,
+        'workloads': [{'name': 'I/O', 'mode': 'io', 'queue': 'OSF_DEFAULT', 'rate': 10,
                        'io_seconds': 0, 'cpu_iterations': None}],
     })
 
 def make_task(suite, **kwargs):
-    return Task.objects.create(suite=suite, workload_index=0, queue='celery', **kwargs)
+    return Task.objects.create(suite=suite, workload_index=0, queue='OSF_DEFAULT', **kwargs)
 
 @pytest.fixture
 def admin_views(settings):
@@ -67,7 +67,7 @@ def test_detail_renders_config_outcomes_latency_and_errors(suite, admin_views):
     html = response.content.decode()
     assert 'Successful task latency' in html
     assert 'Submission to start' in html
-    assert 'I/O / io / celery' in html
+    assert 'I/O / io / OSF_DEFAULT' in html
     assert '&lt;script&gt;error&lt;/script&gt;' in html
     assert '<script>error</script>' not in html
 
@@ -85,7 +85,7 @@ def test_create_committed_suite_before_broker_dispatch(admin_views):
     request = admin_request('post', {
         'name': 'New suite', 'total_duration': 1, 'drain_timeout': 120, 'max_total_rate': 10,
         'form-TOTAL_FORMS': '1', 'form-INITIAL_FORMS': '0',
-        'form-0-name': 'I/O', 'form-0-mode': 'io', 'form-0-queue': 'celery',
+        'form-0-name': 'I/O', 'form-0-mode': 'io', 'form-0-queue': 'OSF_DEFAULT',
         'form-0-rate': '1', 'form-0-io_seconds': '0',
     })
     request.user = AuthUserFactory(is_staff=True, is_superuser=True)
@@ -180,7 +180,7 @@ def test_load_submission_rejects_large_run(admin_views):
     request = admin_request('post', {
         'name': 'Too large', 'total_duration': 3600, 'drain_timeout': 120, 'max_total_rate': 1000,
         'form-TOTAL_FORMS': '1', 'form-INITIAL_FORMS': '0',
-        'form-0-name': 'I/O', 'form-0-mode': 'io', 'form-0-queue': 'celery',
+        'form-0-name': 'I/O', 'form-0-mode': 'io', 'form-0-queue': 'OSF_DEFAULT',
         'form-0-rate': '1000', 'form-0-io_seconds': '0',
     })
     with patch.object(admin_views.panel_config, 'get_context', return_value={}), \
