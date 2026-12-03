@@ -19,11 +19,13 @@ OBJECT_PERMISSION_GROUP_PREFIXES = (
 )
 
 
+def get_object_permission_group_filter():
+    return reduce(operator.or_, (Q(name__startswith=prefix) for prefix in OBJECT_PERMISSION_GROUP_PREFIXES))
+
+
 def get_admin_app_groups():
     """Groups that grant admin app permissions (osf_admin, read_only, ...): every group but the per-object ones."""
-    return Group.objects.exclude(
-        reduce(operator.or_, (Q(name__startswith=prefix) for prefix in OBJECT_PERMISSION_GROUP_PREFIXES))
-    )
+    return Group.objects.exclude(get_object_permission_group_filter())
 
 
 class LoginForm(forms.Form):

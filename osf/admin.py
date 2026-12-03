@@ -5,7 +5,6 @@ from django.contrib import admin, messages
 from django.urls import re_path, reverse, path
 from django.template.response import TemplateResponse
 from django_extensions.admin import ForeignKeyAutocompleteAdmin
-from django.contrib.auth.models import Group
 from django.db.models import Q, Count, Sum, F, Min, Max, Case, When, Value, IntegerField
 from django.db.models.functions import Trunc
 from django.http import HttpResponseRedirect, HttpResponse, JsonResponse
@@ -19,6 +18,7 @@ import waffle
 
 from rangefilter.filters import DateTimeRangeFilterBuilder
 
+from admin.common_auth.forms import get_admin_app_groups, get_object_permission_group_filter
 from osf.external.spam.tasks import reclassify_domain_references
 from osf.models import (
     OSFUser,
@@ -46,26 +46,21 @@ class NodeAdmin(ForeignKeyAutocompleteAdmin):
     fields = list_displayable_fields(Node)
 
 class OSFUserAdmin(admin.ModelAdmin):
-    fields = ['groups', 'user_permissions'] + list_displayable_fields(OSFUser)
+    fields = ['groups', 'user_permissions'] + [
+        field for field in list_displayable_fields(OSFUser) if field != 'password'
+    ]
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
-        """
-        Restricts preprint/node django groups from showing up in the user's groups list in the admin app
-        """
         if db_field.name == 'groups':
-            kwargs['queryset'] = Group.objects.exclude(Q(name__startswith='preprint_') | Q(name__startswith='node_') | Q(name__startswith='collections_'))
+            kwargs['queryset'] = get_admin_app_groups()
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     def save_related(self, request, form, formsets, change):
-        """
-        Since m2m fields overridden with new form data in admin app, preprint groups/node groups (which are now excluded from being selections)
-        are removed.  Manually re-adds preprint/node groups after adding new groups in form.
-        """
-        groups_to_preserve = list(form.instance.groups.filter(Q(name__startswith='preprint_') | Q(name__startswith='node_') | Q(name__startswith='collections_')))
-        super().save_related(request, form, formsets, change)
+        """Preserve hidden Guardian group memberships when saving the form."""
         if 'groups' in form.cleaned_data:
-            for group in groups_to_preserve:
-                form.instance.groups.add(group)
+            groups_to_preserve = form.instance.groups.filter(get_object_permission_group_filter())
+            form.cleaned_data['groups'] = [*form.cleaned_data['groups'], *groups_to_preserve]
+        super().save_related(request, form, formsets, change)
 
 
 class LicenseAdmin(admin.ModelAdmin):
