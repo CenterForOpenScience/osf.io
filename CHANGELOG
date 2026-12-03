@@ -2,6 +2,38 @@
 
 We follow the CalVer (https://calver.org/) versioning scheme: YY.MINOR.MICRO.
 
+26.28.1 (2026-12-02)
+====================
+
+- Remove unnecessary sentry logs for preprint versioned guid
+
+26.28.0 (2026-12-01)
+====================
+
+- PB&S Release: PBS-26-22
+- Fix registrations not becoming public when the embargo ends
+- Allow removing the primary preprint file while a preprint is in draft state
+- Hide node preprints from anonymous view-only links
+- Enforce 2FA on the Django admin login page
+- Add withdraw and unwithdraw actions for registrations in admin
+- Remove unused django-guardian groups
+- List and remove a user's connected identities in admin
+- Remove elasticsearch2 and upgrade urllib3
+- Add admin GUID lookup and admin log for preprint recovery
+- Never auto-ban HAM, assumed-HAM, or HAM-content users
+- Fix adding moderators/admins to a provider
+- Add migrated field to the preprint model
+- Admin app admin user management
+- Revoke ORCiD access and remove the token when a user disconnects ORCiD
+- Fix GUID detail page error and handle version GUIDs in lookup
+- Require password login before admin 2FA
+- Enforce the provider license list in the API
+- Fix collection_submission_removed_admin email template
+- Temporarily disable GUID removal and reassignment in admin
+- Fix probabilistic test
+- Fix publishing Human Cognitive Neuroscience Data CEDAR records
+- Fix DOI resync dispatcher stalling on unversioned pass
+
 26.27.0 (2026-11-16)
 ====================
 
