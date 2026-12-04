@@ -271,7 +271,7 @@ class GuidBulkUpdateRedirectUrl(PermissionRequiredMixin, FormView):
         rows = form.cleaned_data['rows']
         url = reverse('guids:guid_bulk_update_redirect_url')
         try:
-            pass  #task execution be here
+            pass  # task execution be here
         except Exception:
             logger.exception('Could not queue the guid redirect update for user %s', self.request.user.id)
             messages.error(self.request, 'The update could not be started. Please try again.')
