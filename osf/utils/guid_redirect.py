@@ -7,7 +7,7 @@ from typing import Optional
 MAX_GUID_REDIRECT_BATCH_SIZE = 2000
 CSV_COLUMNS = ('guid', 'redirect_url', 'redirect_automatically', 'justification')
 _TRUE_VALUE = 'true'
-_FALSE_VALUE ='false'
+_FALSE_VALUE = 'false'
 
 
 @dataclass(frozen=True)
