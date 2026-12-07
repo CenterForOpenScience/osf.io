@@ -6,8 +6,10 @@ import shutil
 import tempfile
 import xml
 from urllib.parse import urljoin
+from django.db import connection
 from django.utils import timezone
 
+from osf.utils.locks import advisory_lock
 from scripts import generate_sitemap
 from osf_tests.factories import (AuthUserFactory, ProjectFactory, RegistrationFactory, CollectionFactory,
                                  PreprintFactory, PreprintProviderFactory, EmbargoFactory, UnconfirmedUserFactory)
@@ -246,3 +248,67 @@ class TestGenerateSitemap:
 
         # Verify the spammed registration's overview page does not make it into the XML
         assert urljoin(settings.DOMAIN, registration_spammed.url + 'overview') not in urls
+
+
+@pytest.mark.django_db
+class TestGenerateSitemapSingleInstance:
+
+    LOCK_NAME = 'scripts.generate_sitemap'
+
+    @pytest.fixture()
+    def other_session(self):
+        """A second database connection, standing in for another worker"""
+        other = connection.copy()
+        yield other
+        other.close()
+
+    @pytest.fixture()
+    def mock_sitemap(self):
+        with mock.patch.object(generate_sitemap, 'init_app'), \
+                mock.patch.object(generate_sitemap, 'Sitemap') as mock_sitemap:
+            yield mock_sitemap
+
+    def try_lock(self, session):
+        with session.cursor() as cursor:
+            cursor.execute('SELECT pg_try_advisory_lock(hashtext(%s))', [self.LOCK_NAME])
+            return cursor.fetchone()[0]
+
+    def test_skips_when_another_run_holds_the_lock(self, other_session, mock_sitemap):
+        assert self.try_lock(other_session)
+
+        with mock.patch.object(generate_sitemap.sentry, 'log_message') as mock_log_message:
+            generate_sitemap.main()
+
+        mock_sitemap.assert_not_called()
+        mock_log_message.assert_called_once()
+
+    def test_holds_the_lock_while_generating(self, other_session, mock_sitemap):
+        acquired_during_run = []
+        mock_sitemap.return_value.generate.side_effect = lambda: acquired_during_run.append(self.try_lock(other_session))
+
+        generate_sitemap.main()
+
+        assert acquired_during_run == [False]
+
+    def test_releases_the_lock_after_success(self, other_session, mock_sitemap):
+        generate_sitemap.main()
+
+        mock_sitemap.return_value.generate.assert_called_once()
+        assert self.try_lock(other_session)
+
+    def test_releases_the_lock_after_failure(self, other_session, mock_sitemap):
+        mock_sitemap.return_value.generate.side_effect = RuntimeError('boom')
+
+        with pytest.raises(RuntimeError):
+            generate_sitemap.main()
+
+        assert self.try_lock(other_session)
+
+    def test_lock_with_another_name_is_independent(self, other_session):
+        assert self.try_lock(other_session)
+
+        with advisory_lock('some.other.task') as acquired:
+            assert acquired
+
+    def test_task_is_acknowledged_before_running(self):
+        assert generate_sitemap.main.acks_late is False
