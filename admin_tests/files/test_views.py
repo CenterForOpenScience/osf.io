@@ -82,15 +82,14 @@ class TestFileDeleteView(AdminTestCase):
         assert AdminLogEntry.objects.count() == count
         assert response.url == reverse('files:file', kwargs={'guid': self.guid})
 
-    def test_delete_checked_out_file_blocked(self):
+    def test_delete_file_with_legacy_checkout(self):
         self.test_file.checkout = self.admin_user
         self.test_file.save()
         count = AdminLogEntry.objects.count()
         response = self.view.post(self.request)
-        self.test_file.refresh_from_db()
-        assert not isinstance(self.test_file, TrashedFile)
-        assert AdminLogEntry.objects.count() == count
-        assert response.url == reverse('files:file', kwargs={'guid': self.guid})
+        assert isinstance(BaseFileNode.objects.get(id=self.test_file.id), TrashedFile)
+        assert AdminLogEntry.objects.count() == count + 1
+        assert response.url == reverse('home')
 
     def test_delete_preprint_primary_file_blocked(self):
         preprint = PreprintFactory()

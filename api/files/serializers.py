@@ -1,8 +1,4 @@
 from datetime import datetime
-from collections import OrderedDict
-
-from django.urls import resolve, reverse
-from django.core.exceptions import ValidationError
 
 from furl import furl
 import pytz
@@ -12,7 +8,6 @@ from framework.auth.core import Auth
 from osf.models import (
     BaseFileNode,
     DraftNode,
-    OSFUser,
     Comment,
     Preprint,
     AbstractNode,
@@ -30,7 +25,6 @@ from addons.base.utils import get_mfr_url
 
 from api.base.serializers import (
     FileRelationshipField,
-    format_relationship_links,
     IDField,
     GuidOrIDField,
     JSONAPIListField,
@@ -49,99 +43,6 @@ from api.base.serializers import (
 from api.base.utils import absolute_reverse, get_user_auth
 from api.base.exceptions import Conflict
 from api.base.versioning import get_kebab_snake_case_field
-
-class CheckoutField(ser.HyperlinkedRelatedField):
-
-    default_error_messages = {'invalid_data': 'Checkout must be either the current user or null'}
-    json_api_link = True  # serializes to a links object
-
-    def __init__(self, **kwargs):
-        kwargs['queryset'] = True
-        kwargs['read_only'] = False
-        kwargs['required'] = False
-        kwargs['allow_null'] = True
-        kwargs['lookup_field'] = '_id'
-        kwargs['lookup_url_kwarg'] = 'user_id'
-
-        self.meta = {'id': 'user_id'}
-        self.link_type = 'related'
-        self.always_embed = kwargs.pop('always_embed', False)
-
-        super().__init__('users:user-detail', **kwargs)
-
-    def resolve(self, resource, field_name, request):
-        """
-        Resolves the view when embedding.
-        """
-        embed_value = resource.checkout._id
-        return resolve(
-            reverse(
-                self.view_name,
-                kwargs={
-                    self.lookup_url_kwarg: embed_value,
-                    'version': request.parser_context['kwargs']['version'],
-                },
-            ),
-        )
-
-    def get_choices(self, cutoff=None):
-        """Most of this was copied and pasted from rest_framework's RelatedField -- we needed to pass the
-        correct value of a user's pk as a choice, while avoiding our custom implementation of `to_representation`
-        which returns a dict for JSON API purposes.
-        """
-        queryset = self.get_queryset()
-        if queryset is None:
-            # Ensure that field.choices returns something sensible
-            # even when accessed with a read-only field.
-            return {}
-
-        if cutoff is not None:
-            queryset = queryset[:cutoff]
-
-        return OrderedDict([
-            (
-                item.pk,
-                self.display_value(item),
-            )
-            for item in queryset
-        ])
-
-    def get_queryset(self):
-        return OSFUser.objects.filter(guids___id=self.context['request'].user._id, guids___id__isnull=False)
-
-    def get_url(self, obj, view_name, request, format):
-        if obj is None:
-            return {}
-        lookup_value = getattr(obj, self.lookup_field)
-        return absolute_reverse(
-            self.view_name, kwargs={
-                self.lookup_url_kwarg: lookup_value,
-                'version': self.context['request'].parser_context['kwargs']['version'],
-            },
-        )
-
-    def to_internal_value(self, data):
-        if data is None:
-            return None
-        try:
-            return next(
-                user for user in
-                self.get_queryset()
-                if user._id == data
-            )
-        except StopIteration:
-            self.fail('invalid_data')
-
-    def to_representation(self, value):
-
-        url = super().to_representation(value)
-
-        rel_meta = None
-        if value and hasattr(value, '_id'):
-            rel_meta = {'id': value._id}
-
-        ret = format_relationship_links(related_link=url, rel_meta=rel_meta)
-        return ret
 
 
 class FileTagField(ser.Field):
@@ -201,7 +102,6 @@ class BaseFileSerializer(JSONAPISerializer):
         method_name='get_file_guid',
         help_text='OSF GUID for this file (if one has been assigned)',
     )
-    checkout = CheckoutField()
     name = ser.CharField(read_only=True, help_text='Display name used in the general user interface')
     kind = ser.CharField(read_only=True, help_text='Either folder or file')
     path = ser.CharField(read_only=True, help_text='The unique path used to reference this object')
@@ -351,12 +251,6 @@ class BaseFileSerializer(JSONAPISerializer):
                 raise Conflict(f'File service provider {file.provider} does not support tags on the OSF.')
             auth = get_user_auth(self.context['request'])
             file.update_tags(set(validated_data.pop('tags', [])), auth=auth)
-
-        if 'checkout' in validated_data:
-            if isinstance(file.target, Registration):
-                raise ValidationError('Registration files are static and cannot be checked in or out.')
-            user = self.context['request'].user
-            file.check_in_or_out(user, validated_data.pop('checkout'))
 
         # `validated_data` ignores Read-only fields in payload
         for attr, value in validated_data.items():
