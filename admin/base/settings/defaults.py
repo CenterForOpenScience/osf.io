@@ -27,6 +27,8 @@ DATABASE_ROUTERS = ['admin.base.db.router.NoMigrationRouter']
 DEBUG = osf_settings.DEBUG_MODE
 DEBUG_PROPAGATE_EXCEPTIONS = True
 
+# The admin pod has its own SENTRY_DSN, don't keep the value imported from the API settings
+SENTRY_DSN = os.environ.get('SENTRY_DSN')
 
 # session:
 SESSION_COOKIE_NAME = 'admin'
