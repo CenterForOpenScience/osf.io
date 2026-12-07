@@ -16,7 +16,7 @@ from addons.osfstorage.tests.factories import FileVersionFactory
 from api.base.settings.defaults import API_BASE
 from api_tests import utils as api_utils
 from framework.auth.core import Auth
-from osf.models import NodeLog, Node, FileVersionUserMetadata
+from osf.models import NodeLog, Node, FileVersionUserMetadata, Guid
 from osf.utils.permissions import WRITE, READ
 from osf.utils.workflows import DefaultStates
 from osf_tests.factories import (
@@ -624,6 +624,27 @@ class TestFileView:
         assert error['detail'] == 'The requested file is no longer available.'
         assert 'meta' in error
         assert not error['meta'].get('flagged_content', False)
+
+    def test_file_with_project_redirect_url_removes_some_links(self, app, user, file, file_url):
+        res = app.get(file_url, auth=user.auth)
+        file_links = res.json['data']['links']
+        assert 'download' in file_links
+        assert 'render' in file_links
+        assert 'move' in file_links
+        assert 'upload' in file_links
+        assert 'delete' in file_links
+
+        project_guid = Guid.load(file.target._id)
+        project_guid.redirect_url = 'https://example.com'
+        project_guid.save()
+
+        res = app.get(file_url, auth=user.auth)
+        file_links = res.json['data']['links']
+        assert 'download' not in file_links
+        assert 'render' not in file_links
+        assert 'move' not in file_links
+        assert 'upload' not in file_links
+        assert 'delete' not in file_links
 
 
 @pytest.mark.django_db

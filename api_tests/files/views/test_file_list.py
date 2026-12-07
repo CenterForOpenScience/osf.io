@@ -11,6 +11,7 @@ from osf_tests.factories import (
 from addons.dataverse.tests.factories import DataverseAccountFactory
 from api_tests.draft_nodes.views.test_draft_node_files_lists import prepare_mock_wb_response
 from addons.dataverse.models import DataverseFile
+from osf.models import Guid
 
 
 @pytest.fixture()
@@ -174,6 +175,39 @@ class TestNodeFileList:
             for _datum in data
         }
         assert dataset_versions == {'latest', 'latest-published'}
+
+    def test_file_with_project_redirect_url_removes_some_links(self, app, user, node, file):
+        res = app.get(
+            f'/{API_BASE}nodes/{node._id}/files/osfstorage/',
+            auth=user.auth
+        )
+        data = res.json['data']
+        assert len(data) == 1
+
+        file_links = data[0]['links']
+        assert 'download' in file_links
+        assert 'render' in file_links
+        assert 'move' in file_links
+        assert 'upload' in file_links
+        assert 'delete' in file_links
+
+        project_guid = Guid.load(file.target._id)
+        project_guid.redirect_url = 'https://example.com'
+        project_guid.save()
+
+        res = app.get(
+            f'/{API_BASE}nodes/{node._id}/files/osfstorage/',
+            auth=user.auth
+        )
+        data = res.json['data']
+        assert len(data) == 1
+
+        file_links = data[0]['links']
+        assert 'download' not in file_links
+        assert 'render' not in file_links
+        assert 'move' not in file_links
+        assert 'upload' not in file_links
+        assert 'delete' not in file_links
 
 
 @pytest.mark.django_db

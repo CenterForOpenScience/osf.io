@@ -24,7 +24,7 @@ from website.util import rubeus, api_url_for
 from framework.auth import cas
 
 from osf import features
-from osf.models import Tag
+from osf.models import Tag, Guid
 from osf.models import files as models
 from addons.osfstorage.apps import osf_storage_root
 from addons.osfstorage import utils
@@ -1568,6 +1568,26 @@ class TestFileViews(StorageTestCase):
         url = base_url.format(folder._id)
         redirect = self.app.get(url, auth=self.user.auth)
         assert redirect.status_code == 400
+
+    def test_file_download_uses_redirect_link(self):
+        file = create_test_file(target=self.node, user=self.user)
+
+        base_url = '/download/{}/'
+
+        # Test works as before without redirect url
+        url = base_url.format(file._id)
+        redirect = self.app.get(url, auth=self.user.auth)
+        assert redirect.status_code == 302
+
+        node_guid = Guid.load(self.node._id)
+        node_guid.redirect_url = 'https://example.com'
+        node_guid.save()
+
+        # Test redirect url is used as Location when file project has it
+        url = base_url.format(file._id)
+        redirect = self.app.get(url, auth=self.user.auth)
+        assert redirect.status_code == 301
+        assert redirect.headers['Location'] == node_guid.redirect_url
 
     def test_addon_view_file(self):
         file = create_test_file(target=self.node, user=self.user, filename='first_name')

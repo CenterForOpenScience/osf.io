@@ -1159,13 +1159,23 @@ def persistent_file_download(auth, **kwargs):
 
     _record_file_download(file.target, file, query_params, auth)
 
-    return make_response(
-        '', http_status.HTTP_302_FOUND, {
-            'Location': file.generate_waterbutler_url(**query_params),
-            'Link': f'<{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset> ; rel="linkset" ; type="application/linkset",'
-                    f' <{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset-json"> ; rel="linkset-json" ; type="application/linkset+json"',
-        }
-    )
+    def _redirect_url_to_response(redirect_url, status_code=http_status.HTTP_302_FOUND):
+        return make_response(
+            '', status_code, {
+                'Location': redirect_url,
+                'Link': f'<{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset> ; rel="linkset" ; type="application/linkset",'
+                        f' <{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset-json"> ; rel="linkset-json" ; type="application/linkset+json"',
+            }
+        )
+
+    project_guid = Guid.load(file.target._id)
+    if project_guid and project_guid.redirect_url:
+        return _redirect_url_to_response(
+            project_guid.redirect_url,
+            status_code=http_status.HTTP_301_MOVED_PERMANENTLY
+        )
+
+    return _redirect_url_to_response(file.generate_waterbutler_url(**query_params))
 
 
 def addon_view_file(auth, node, file_node, version):
