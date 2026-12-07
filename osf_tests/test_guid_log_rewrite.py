@@ -192,6 +192,7 @@ def _waterbutler_payload(action, source_node, destination_node, user):
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures('no_gv_addons')
 class TestReassignNodeRewritesLogs:
 
     @pytest.fixture
@@ -294,6 +295,7 @@ class TestReassignNodeRewritesLogs:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures('no_gv_addons')
 class TestEveryKindOfLogIsRewritten:
     """Drive the real code paths that write logs (rather than hand-written params) so that a log kind whose
     payload carries a guid in a shape ``GUID_PARAMS_SPEC`` does not know about fails here."""
@@ -371,6 +373,7 @@ class TestEveryKindOfLogIsRewritten:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures('no_gv_addons')
 class TestReassignUserRewritesLogs:
 
     def test_logs_that_initiated_by_or_only_mention_the_user_are_rewritten(self, django_capture_on_commit_callbacks):

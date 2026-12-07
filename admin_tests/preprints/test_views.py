@@ -1199,6 +1199,7 @@ class TestRecoverDeletedPreprintView(AdminTestCase):
         assert Preprint.objects.count() == before
         assert Preprint.load(taken_guid) is None
 
+    @pytest.mark.usefixtures('no_gv_addons')
     def test_taken_guid_can_be_recovered_after_reassigning_it(self):
         taken_guid = NodeFactory()._id
         before = Preprint.objects.count()

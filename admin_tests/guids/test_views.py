@@ -1,3 +1,5 @@
+from unittest import mock
+
 import pytest
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
@@ -48,6 +50,7 @@ class TestGuidSearchView(AdminTestCase):
             GuidSearchView.as_view()(request)
 
 
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidDetailView(AdminTestCase):
     def test_unknown_guid_is_404(self):
         request = RequestFactory().get('/fake')
@@ -65,6 +68,7 @@ class TestGuidDetailView(AdminTestCase):
         assert response.context_data['referent_url'] == reverse('nodes:node', kwargs={'guid': node._id})
 
 
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidDetailViewReferents(AdminTestCase):
     def _get(self, guid):
         request = RequestFactory().get('/fake')
@@ -100,6 +104,7 @@ class TestGuidDetailViewReferents(AdminTestCase):
 
 
 @override_settings(GUID_REASSIGN_ENABLED=True)
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidReassignView(AdminTestCase):
     def setUp(self):
         super().setUp()
@@ -166,6 +171,38 @@ class TestGuidReassignView(AdminTestCase):
         assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
 
 
+@override_settings(GUID_REASSIGN_ENABLED=True)
+class TestGuidWithAddons(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.node = NodeFactory()
+        patcher = mock.patch(
+            'osf.external.gravy_valet.request_helpers.resource_has_configured_addons', return_value=True,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_detail_page_shows_blocker(self):
+        request = RequestFactory().get('/fake')
+        request.user = user_in_group('remove_guid')
+
+        response = GuidDetailView.as_view()(request, guid=self.node._id)
+
+        assert response.context_data['can_reassign'] is False
+        assert 'connected addons' in response.context_data['reassign_blocker']
+
+    def test_reassign_is_refused(self):
+        request = RequestFactory().post('/fake', {'justification': 'because'})
+        patch_messages(request)
+        request.user = user_in_group('remove_guid')
+
+        response = GuidReassignView.as_view()(request, guid=self.node._id)
+
+        assert response.status_code == 302
+        assert Guid.objects.filter(_id=self.node._id).exists()
+        assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+
 class TestRemoveGuidGroup(AdminTestCase):
     def test_group_is_separate_from_osf_admin(self):
         update_admin_permissions()
@@ -177,6 +214,7 @@ class TestRemoveGuidGroup(AdminTestCase):
 
 
 @override_settings(GUID_REASSIGN_ENABLED=False)
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidReassignDisabled(AdminTestCase):
     def setUp(self):
         super().setUp()
