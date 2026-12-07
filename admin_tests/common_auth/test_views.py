@@ -32,6 +32,7 @@ from admin.common_auth.views import (
     AdminUserSuperuserRevoke,
 )
 from admin.common_auth import ratelimit
+from osf.models import FailedLogin
 from admin.common_auth.forms import UserRegistrationForm
 from django.contrib.messages.storage.fallback import FallbackStorage
 
@@ -536,18 +537,38 @@ class TestLoginRateLimit(AdminTestCase):
         message_error.assert_called_once_with(request, LOGIN_ERROR_MESSAGE)
         self.mocked_authenticate.assert_not_called()
         assert caches['default'].get(ratelimit.counter_key(email)) is None
+        assert not FailedLogin.objects.exists()
 
-    def test_refused_and_successful_logins_are_not_counted(self):
+    def test_password_failure_is_recorded(self):
+        self.fail_password_step(1, email=self.user.username.upper(), remote_addr='203.0.113.9')
+        failed_login = FailedLogin.objects.get()
+        assert (failed_login.method, failed_login.view) == (FailedLogin.Method.PASSWORD, FailedLogin.View.ADMIN)
+        assert (failed_login.email, failed_login.ip) == (self.user.username.lower(), '203.0.113.9')
+
+    def test_password_failure_of_email_without_account_is_recorded(self):
+        self.fail_password_step(1, email='nobody@example.com')
+        assert FailedLogin.objects.get().email == 'nobody@example.com'
+
+    def test_two_factor_failure_is_recorded_for_primary_email(self):
+        self.fail_two_factor_step(1)
+        failed_login = FailedLogin.objects.get()
+        assert (failed_login.method, failed_login.view) == (FailedLogin.Method.TWO_FACTOR, FailedLogin.View.ADMIN)
+        assert failed_login.email == self.user.username.lower()
+
+    def test_refused_and_successful_logins_are_not_counted_or_recorded(self):
         self.assert_password_step_passes()
         assert caches['default'].get(ratelimit.counter_key(self.user.username)) is None
+        assert not FailedLogin.objects.exists()
         self.fail_password_step(self.LIMIT)
         self.assert_password_step_refused()
         assert caches['default'].get(ratelimit.counter_key(self.user.username)) == self.LIMIT
+        assert FailedLogin.objects.count() == self.LIMIT
 
     def test_two_factor_failures_without_valid_admin_login_id_are_not_counted(self):
         # anyone can post a staff user's guid, so these must not use up that user's counter
         self.fail_two_factor_step(self.LIMIT, admin_login_id='forged')
         self.assert_password_step_passes()
+        assert not FailedLogin.objects.exists()
 
 
 class TestLoginRateLimitNotification(AdminTestCase):

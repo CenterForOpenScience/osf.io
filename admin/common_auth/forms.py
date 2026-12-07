@@ -27,7 +27,6 @@ def get_admin_app_groups():
 
 
 class LoginForm(forms.Form):
-    # as long as OSFUser.username, so longer input can't belong to an account
     email = forms.CharField(label='Email', required=True, max_length=255)
     password = forms.CharField(
         label='Password',
