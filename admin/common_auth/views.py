@@ -1,12 +1,15 @@
+from urllib.parse import urlencode
+
 from django.core.paginator import Paginator
-from django.db.models import F, Prefetch, Q
+from django.db.models import Count, F, Max, Prefetch, Q
 from django.urls import reverse, reverse_lazy
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
-from django.views.generic import TemplateView, View
+from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import FormView, UpdateView, CreateView
 from django.contrib import messages
 from django.contrib.auth.mixins import PermissionRequiredMixin
@@ -15,7 +18,9 @@ from django.contrib.auth import login, REDIRECT_FIELD_NAME, authenticate, logout
 from osf.models.user import OSFUser
 from osf.models import AdminProfile, FailedLogin
 from admin.base.utils import login_not_required
-from admin.common_auth.forms import LoginForm, UserRegistrationForm, DeskUserForm, TwoFactorForm, get_admin_app_groups
+from admin.common_auth.forms import (
+    LoginForm, UserRegistrationForm, DeskUserForm, TwoFactorForm, FailedLoginFilterForm, get_admin_app_groups,
+)
 from admin.common_auth import ratelimit
 
 LOGIN_ERROR_MESSAGE = 'Unable to log in. Please check your credentials and try again.'
@@ -161,6 +166,51 @@ class AdminUserAudit(PermissionRequiredMixin, TemplateView):
         ).order_by('-is_superuser', 'username')
         page = Paginator(admin_users, self.paginate_by).get_page(self.request.GET.get('page'))
         return super().get_context_data(page=page, admin_users=page.object_list, **kwargs)
+
+
+class FailedLoginList(PermissionRequiredMixin, ListView):
+    template_name = 'failed_logins.html'
+    context_object_name = 'failed_logins'
+    paginate_by = 50
+    permission_required = 'osf.view_failedlogin'
+    raise_exception = True
+
+    def get_queryset(self):
+        self.filter_form = FailedLoginFilterForm(self.request.GET)
+        if not self.filter_form.is_valid():
+            return FailedLogin.objects.none()
+        cleaned_data = self.filter_form.cleaned_data
+        failed_logins = FailedLogin.objects.all()
+        email = ratelimit.normalize_email(cleaned_data['email'])
+        if email:
+            failed_logins = failed_logins.filter(email=email)
+        if cleaned_data['ip']:
+            failed_logins = failed_logins.filter(ip=cleaned_data['ip'])
+        if cleaned_data['since']:
+            failed_logins = failed_logins.filter(created__gte=timezone.now() - self.filter_form.WINDOWS[cleaned_data['since']])
+
+        group_by = cleaned_data['group_by']
+        if group_by:
+            other = 'ip' if group_by == 'email' else 'email'
+            return failed_logins.values(group_by).annotate(
+                failures=Count('id'),
+                distinct_others=Count(other, distinct=True),
+                last_failure=Max('created'),
+            ).order_by('-failures', '-last_failure')
+        return failed_logins.order_by('-created', '-id')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        filters = {name: value for name, value in self.request.GET.items() if name in self.filter_form.fields and value}
+        cleaned_data = self.filter_form.cleaned_data if self.filter_form.is_valid() else {}
+        context.update(
+            filter_form=self.filter_form,
+            group_by=cleaned_data.get('group_by', ''),
+            since=cleaned_data.get('since', ''),
+            page=context['page_obj'],
+            extra_query_params=f'&{urlencode(filters)}' if filters else '',
+        )
+        return context
 
 
 class AdminUserAuditChange(PermissionRequiredMixin, View):

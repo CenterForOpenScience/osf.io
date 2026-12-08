@@ -532,6 +532,7 @@ class CeleryConfig:
         'scripts.populate_new_and_noteworthy_projects',
         'scripts.generate_sitemap',
         'osf.management.commands.clear_expired_sessions',
+        'osf.management.commands.delete_old_failed_logins',
         'osf.management.commands.restart_stuck_registrations',
         'osf.management.commands.delete_withdrawn_or_failed_registration_files',
         'osf.management.commands.migrate_pagecounter_data',
@@ -704,6 +705,7 @@ class CeleryConfig:
         'scripts.premigrate_created_modified',
         'scripts.add_missing_identifiers_to_preprints',
         'osf.management.commands.clear_expired_sessions',
+        'osf.management.commands.delete_old_failed_logins',
         'osf.management.commands.deactivate_requested_accounts',
         'osf.management.commands.correct_registration_moderation_states',
         'osf.management.commands.sync_collection_provider_indices',
@@ -809,6 +811,11 @@ class CeleryConfig:
             'task': 'osf.management.commands.clear_expired_sessions',
             'schedule': crontab(minute=0, hour=5),  # Daily 12 a.m
             'kwargs': {'dry_run': False},
+        },
+        'delete_old_failed_logins': {
+            'task': 'osf.management.commands.delete_old_failed_logins',
+            'schedule': crontab(minute=15, hour=5),  # Daily 12:15 a.m.
+            'kwargs': {'days': 30, 'dry_run': False},
         },
         'registration_schema_metrics': {
             'task': 'management.commands.registration_schema_metrics',
