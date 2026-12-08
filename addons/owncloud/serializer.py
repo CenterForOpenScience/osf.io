@@ -7,6 +7,8 @@ from owncloud import Client as OwnCloudClient
 class OwnCloudSerializer(StorageAddonSerializer):
 
     addon_short_name = 'owncloud'
+    # ownCloud is configured through GravyValet, so there are no v1 config URLs
+    REQUIRED_URLS = ('files',)
 
     def serialized_folder(self, node_settings):
         return {
@@ -35,13 +37,7 @@ class OwnCloudSerializer(StorageAddonSerializer):
         user_settings = self.node_settings.user_settings or self.user_settings
 
         result = {
-            'auth': node.api_url_for('owncloud_add_user_account'),
-            'accounts': node.api_url_for('owncloud_account_list'),
-            'importAuth': node.api_url_for('owncloud_import_auth'),
-            'deauthorize': node.api_url_for('owncloud_deauthorize_node'),
-            'folders': node.api_url_for('owncloud_folder_list'),
             'files': node.web_url_for('collect_file_trees'),
-            'config': node.api_url_for('owncloud_set_config'),
         }
         if user_settings:
             result['owner'] = web_url_for('profile_view_id',
