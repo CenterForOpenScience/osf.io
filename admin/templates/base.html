@@ -331,6 +331,9 @@
           {% if perms.osf.view_adminlogentry %}
             <li><a href="{% url 'admin_log:list' %}"><i class='fa fa-list'></i> <span>Admin Log</span></a></li>
           {% endif %}
+          {% if perms.osf.view_failedlogin %}
+            <li><a href="{% url 'auth:failed_logins' %}"><i class='fa fa-list'></i> <span>Failed Logins</span></a></li>
+          {% endif %}
           {% if perms.osf.view_metrics %}
             <li><a href="{% url 'metrics:metrics' %}"><i class='fa fa-link'></i> <span>Metrics</span></a></li>
           {% endif %}

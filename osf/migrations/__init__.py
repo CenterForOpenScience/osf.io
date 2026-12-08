@@ -74,6 +74,7 @@ def get_admin_write_permissions():
     from django.contrib.auth.models import Permission
     return Permission.objects.filter(codename__in=[
         'view_adminlogentry',
+        'view_failedlogin',
         'add_brand',
         'modify_brand',
         'delete_brand',
