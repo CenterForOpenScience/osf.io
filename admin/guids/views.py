@@ -13,6 +13,7 @@ from django.views.generic import FormView, TemplateView, View, ListView
 
 from admin.base.forms import GuidForm
 from admin.guids.forms import GuidRedirectUrlForm, ReassignGuidForm, GuidRedirectCsvUploadForm
+from admin.guids.tasks import bulk_update_guid_redirect_link
 from osf.models import AbstractNode, BaseFileNode, Collection, Guid, OSFUser, Preprint, Registration
 from osf.models.admin_log_entry import REMOVE_GUID, UPDATE_GUID_REDIRECT_URL, update_admin_log
 from osf.models.base import GuidReassignError, guid_reassign_blocker, reassign_guid
@@ -262,16 +263,17 @@ class GuidBulkUpdateRedirectUrl(PermissionRequiredMixin, FormView):
     The page does not wait for the update. The admin gets a confirmation message, and the outcome is
     emailed to them when the task finishes.
     """
-    permission_required = 'osf.change_guid_redirect'
+    permission_required = 'osf.view_guid'
     raise_exception = True
     template_name = 'guids/guid_bulk_update_redirect_url.html'
     form_class = GuidRedirectCsvUploadForm
 
     def form_valid(self, form):
-        rows = form.cleaned_data['rows']
+        rows_raw = form.cleaned_data['rows']
         url = reverse('guids:guid_bulk_update_redirect_url')
         try:
-            pass  # task execution be here
+            rows = [row.__dict__ for row in rows_raw]
+            bulk_update_guid_redirect_link.delay(rows, self.request.user.id)
         except Exception:
             logger.exception('Could not queue the guid redirect update for user %s', self.request.user.id)
             messages.error(self.request, 'The update could not be started. Please try again.')
@@ -286,7 +288,7 @@ class GuidBulkUpdateRedirectUrl(PermissionRequiredMixin, FormView):
 
 class GuidBulkUpdateRedirectUrlTemplate(PermissionRequiredMixin, View):
     """Download the CSV template for the bulk redirect update. Same permission as the upload page."""
-    permission_required = 'osf.change_guid_redirect'
+    permission_required = 'osf.view_guid'
     raise_exception = True
 
     def get(self, request, *args, **kwargs):

@@ -714,6 +714,7 @@ class CeleryConfig:
         'osf.management.commands.resync_preprint_dois_v1',
         'api.providers.tasks',
         'api.users.tasks',
+        'admin.guids.tasks',
         'osf.utils.download_telemetry',
         'osf.management.commands.daily_reporters_go',
         'osf.management.commands.monthly_reporters_go',

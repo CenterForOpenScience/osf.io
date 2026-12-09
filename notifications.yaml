@@ -565,6 +565,12 @@ notification_types:
     template: 'website/templates/archive_restart_report_desk.html.mako'
     tests: ['osf_tests/management_commands/test_restart_stuck_registrations.py']
 
+  - name: desk_guid_redirect_update_report
+    subject: '[auto] Guid redirect update: {succeeded_count} updated, {failed_count} failed'
+    object_content_type_model_name: desk
+    template: 'website/templates/guid_redirect_update_report_desk.html.mako'
+    tests: ['osf_tests/test_guid_redirect_bulk.py']
+
   - name: node_archive_success
     subject: 'Registration of {src_title} complete'
     object_content_type_model_name: abstractnode
