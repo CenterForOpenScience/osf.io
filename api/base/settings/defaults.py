@@ -126,6 +126,9 @@ INSTALLED_APPS = (
 if osf_settings.SECURE_MODE and DEBUG:
     INSTALLED_APPS += ('sslserver',)
 
+# Each pod sets its own SENTRY_DSN in the environment, local.py can still override it
+SENTRY_DSN = os.environ.get('SENTRY_DSN')
+
 BULK_SETTINGS = {
     'DEFAULT_BULK_LIMIT': 100,
 }

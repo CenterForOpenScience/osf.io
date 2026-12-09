@@ -339,7 +339,7 @@ SYSTEM_ADDED_ADDONS = {
     'node': [],
 }
 
-SENTRY_DSN = None
+SENTRY_DSN = os.environ.get('SENTRY_DSN')
 SENTRY_DSN_JS = None
 
 MISSING_FILE_NAME = 'untitled'
