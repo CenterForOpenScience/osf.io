@@ -34,7 +34,7 @@ def sync_identifier_doi(self, identifier_id):
         self.retry()
 
 
-@app.task(name='osf.management.commands.sync_doi_metadata_command')
+@app.task(name='osf.management.commands.sync_doi_metadata_command', ignore_result=False)
 def sync_doi_metadata(modified_date, batch_size=100, dry_run=True, sync_private=False, rate_limit=100, missing_preprint_dois_only=False):
     identifiers = Identifier.objects.filter(
         category='doi',
@@ -91,7 +91,7 @@ def async_request_identifier_update(self, preprint_id):
         self.retry()
 
 
-@app.task(name='osf.management.commands.sync_doi_empty_metadata_dataarchive_registrations_command')
+@app.task(name='osf.management.commands.sync_doi_empty_metadata_dataarchive_registrations_command', ignore_result=False)
 def sync_doi_empty_metadata_dataarchive_registrations(modified_date, batch_size=100, dry_run=True, sync_private=False, rate_limit=100):
     registrations_ids = list(
         Registration.objects.filter(

@@ -23,7 +23,7 @@ def create_ia_provider_subcollection(provider):
         enqueue_postcommit_task(_create_ia_provider_subcollection, (provider._id,), {}, celery=True)
 
 
-@app.task(ignore_results=False)
+@app.task(ignore_result=False)
 def _archive_to_ia(node_id):
     requests_retry_session().post(f'{settings.OSF_PIGEON_URL}archive/{node_id}')
 
@@ -31,7 +31,7 @@ def archive_to_ia(node):
     if settings.IA_ARCHIVE_ENABLED:
         enqueue_postcommit_task(_archive_to_ia, (node._id,), {}, celery=True)
 
-@app.task(ignore_results=False)
+@app.task(ignore_result=False)
 def _update_ia_metadata(node_id, data):
     requests_retry_session().post(f'{settings.OSF_PIGEON_URL}metadata/{node_id}', json=data).raise_for_status()
 

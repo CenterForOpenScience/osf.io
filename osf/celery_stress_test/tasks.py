@@ -15,7 +15,7 @@ from .load import run_load, finish_load_task
 from .scenarios import publish_scenarios  # Registers scenario tasks for signal handlers.
 
 
-@shared_task(name='stress_testing.start_celery_stress_test')
+@shared_task(name='stress_testing.start_celery_stress_test', ignore_result=False)
 def start_celery_stress_test(suite_id):
     """Claim a queued suite, publish its tasks, and wait for them in this worker slot."""
     with transaction.atomic():
@@ -136,7 +136,7 @@ if celery_app.finalized:
     register_test_signal_handlers(sender=celery_app)
 
 
-@shared_task(name='stress_testing.cleanup_history')
+@shared_task(name='stress_testing.cleanup_history', ignore_result=False)
 def cleanup_history():
     """Apply the configured retention period to terminal suites."""
     call_command('cleanup_celery_tests')

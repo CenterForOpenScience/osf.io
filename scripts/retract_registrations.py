@@ -58,7 +58,7 @@ def should_be_retracted(retraction):
     return (timezone.now() - retraction.initiation_date) >= settings.RETRACTION_PENDING_TIME
 
 
-@celery_app.task(name='scripts.retract_registrations')
+@celery_app.task(name='scripts.retract_registrations', ignore_result=False)
 def run_main(dry_run=True):
     init_app(routes=False)
     if not dry_run:

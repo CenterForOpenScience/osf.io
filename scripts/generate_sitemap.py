@@ -263,7 +263,7 @@ class Sitemap:
         else:
             print('No errors')
 
-@celery_app.task(name='scripts.generate_sitemap')
+@celery_app.task(name='scripts.generate_sitemap', ignore_result=False)
 def main():
     init_app(routes=False)  # Sets the storage backends on all models
     sitemap = Sitemap()

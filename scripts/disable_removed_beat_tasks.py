@@ -4,7 +4,7 @@ from django.db.models import Q
 from django_celery_beat.models import PeriodicTask, PeriodicTasks
 
 
-@celery_app.task(name='scripts.disable_removed_beat_tasks')
+@celery_app.task(name='scripts.disable_removed_beat_tasks', ignore_result=False)
 def disable_removed_beat_tasks():
     """
     Disable django-celery-beat PeriodicTask entries that no longer exist
