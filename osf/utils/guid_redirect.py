@@ -53,7 +53,7 @@ class GuidRedirectBatchReport:
 
 def update_guid_redirects(rows, requesting_user) -> GuidRedirectBatchReport:
     rows = list(rows)
-    if not requesting_user.has_perm('osf.view_guid'):
+    if not requesting_user.has_perm('osf.change_guid_redirect'):
         return GuidRedirectBatchReport(
             batch_error='You do not have permission to change guid redirect links. No guids were changed.',
         )

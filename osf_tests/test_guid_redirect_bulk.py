@@ -19,7 +19,7 @@ OLD_URL = 'https://example.com/old-home'
 @pytest.fixture
 def admin_user():
     user = AuthUserFactory()
-    user.user_permissions.add(Permission.objects.get(codename='view_guid'))
+    user.user_permissions.add(Permission.objects.get(codename='change_guid_redirect'))
     return user
 
 

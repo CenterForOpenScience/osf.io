@@ -111,7 +111,7 @@ class TestMalformedRowsInBatch:
     @pytest.fixture
     def admin_user(self):
         user = AuthUserFactory()
-        user.user_permissions.add(Permission.objects.get(codename='view_guid'))
+        user.user_permissions.add(Permission.objects.get(codename='change_guid_redirect'))
         return user
 
     def test_malformed_row_is_reported_and_other_rows_are_applied(self, admin_user):

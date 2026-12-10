@@ -176,7 +176,7 @@ class GuidReassignView(PermissionRequiredMixin, View):
 
 class GuidRedirectUrlView(PermissionRequiredMixin, View):
     """Set, change or clear the redirect url of a guid. Changes need a justification and are admin-logged."""
-    permission_required = 'osf.remove_guid'
+    permission_required = 'osf.change_guid_redirect'
     raise_exception = True
     http_method_names = ['post']
 

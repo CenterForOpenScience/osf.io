@@ -164,6 +164,14 @@ def update_admin_permissions(verbosity=0):
         content_type__app_label='osf', codename__in=['view_guid', 'remove_guid'],
     ))
 
+    # Add a change_guid_redirect Group for users who may change guid redirect links (single and bulk)
+    change_guid_redirect_group, created = Group.objects.get_or_create(name='change_guid_redirect')
+    if created and should_log:
+        logger.info('Change guid redirect group created')
+    change_guid_redirect_group.permissions.add(*Permission.objects.filter(
+        content_type__app_label='osf', codename__in=['view_guid', 'change_guid_redirect'],
+    ))
+
     # Add a celery_panel Group for users who may only monitor Celery in Django admin;
     # dj-celery-panel pages are allowed for it and osf_admin via DJ_CELERY_PANEL_SETTINGS
     celery_panel_group, created = Group.objects.get_or_create(name='celery_panel')
