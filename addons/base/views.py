@@ -35,6 +35,7 @@ from framework.flask import redirect
 from framework.sentry import log_exception
 from framework.transactions.handlers import no_auto_transaction
 from osf.metrics.events import OsfCountedUsageEvent
+from osf.models.base import guid_redirect_url
 from website import settings
 from addons.base import signals as file_signals
 from addons.base.utils import format_last_known_metadata, get_mfr_url
@@ -1159,13 +1160,23 @@ def persistent_file_download(auth, **kwargs):
 
     _record_file_download(file.target, file, query_params, auth)
 
-    return make_response(
-        '', http_status.HTTP_302_FOUND, {
-            'Location': file.generate_waterbutler_url(**query_params),
-            'Link': f'<{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset> ; rel="linkset" ; type="application/linkset",'
-                    f' <{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset-json"> ; rel="linkset-json" ; type="application/linkset+json"',
-        }
-    )
+    def _redirect_url_to_response(redirect_url, status_code=http_status.HTTP_302_FOUND):
+        return make_response(
+            '', status_code, {
+                'Location': redirect_url,
+                'Link': f'<{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset> ; rel="linkset" ; type="application/linkset",'
+                        f' <{settings.DOMAIN}metadata/{id_or_guid}/?format=linkset-json"> ; rel="linkset-json" ; type="application/linkset+json"',
+            }
+        )
+
+    redirect_url = guid_redirect_url(file)
+    if redirect_url:
+        return _redirect_url_to_response(
+            redirect_url,
+            status_code=http_status.HTTP_301_MOVED_PERMANENTLY
+        )
+
+    return _redirect_url_to_response(file.generate_waterbutler_url(**query_params))
 
 
 def addon_view_file(auth, node, file_node, version):

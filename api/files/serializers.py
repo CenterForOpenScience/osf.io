@@ -23,6 +23,7 @@ from osf.models import (
 
 from rest_framework import serializers as ser
 from rest_framework.fields import SkipField
+from osf.models.base import guid_redirect_url
 from website import settings
 from website.util import api_v2_url
 
@@ -252,15 +253,18 @@ class BaseFileSerializer(GuidRedirectUrlMixin, JSONAPISerializer):
 
     links = LinksField({
         'info': Link('files:file-detail', kwargs={'file_id': '<_id>'}),
-        'move': WaterbutlerLink(),
-        'upload': WaterbutlerLink(),
-        'delete': WaterbutlerLink(),
+        'move': 'get_move',
+        'upload': 'get_upload',
+        'delete': 'get_delete',
         'download': 'get_download_link',
         'render': 'get_render_link',
         'html': 'absolute_url',
         'new_folder': WaterbutlerLink(must_be_folder=True, kind='folder'),
         'redirect_url': 'get_redirect_url',
     })
+
+    def has_redirect_url(self, obj):
+        return bool(guid_redirect_url(obj))
 
     def absolute_url(self, obj):
         if obj.is_file:
@@ -274,14 +278,36 @@ class BaseFileSerializer(GuidRedirectUrlMixin, JSONAPISerializer):
             return url.url
 
     def get_download_link(self, obj):
-        if obj.is_file:
-            return get_file_download_link(obj, view_only=self.context['request'].query_params.get('view_only'))
+        if not obj.is_file:
+            return
+
+        if self.has_redirect_url(obj):
+            return
+
+        return get_file_download_link(obj, view_only=self.context['request'].query_params.get('view_only'))
 
     def get_render_link(self, obj):
-        if obj.is_file:
-            mfr_url = get_mfr_url(obj.target, obj.provider)
-            download_url = self.get_download_link(obj)
-            return get_file_render_link(mfr_url, download_url)
+        if not obj.is_file:
+            return
+
+        if self.has_redirect_url(obj):
+            return
+
+        mfr_url = get_mfr_url(obj.target, obj.provider)
+        download_url = self.get_download_link(obj)
+        return get_file_render_link(mfr_url, download_url)
+
+    def get_move(self, obj):
+        if not self.has_redirect_url(obj):
+            return WaterbutlerLink().resolve_url(obj, self.context['request'])
+
+    def get_upload(self, obj):
+        if not self.has_redirect_url(obj):
+            return WaterbutlerLink().resolve_url(obj, self.context['request'])
+
+    def get_delete(self, obj):
+        if not self.has_redirect_url(obj):
+            return WaterbutlerLink().resolve_url(obj, self.context['request'])
 
     class Meta:
         type_ = 'files'
