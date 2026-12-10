@@ -644,7 +644,16 @@ class CeleryConfig:
 
         task_default_exchange_type = 'direct'
 
-        # Results are opt-in on task decorators. Keep these route comments in sync.
+        # The following tasks store successful results through ignore_result=False on the decorator.
+        # - Registration archiver tasks, including the chord and the force-archive action.
+        # - OSF beat_schedule tasks, except the five-minute jobs.
+        # - Tasks explicitly routed to OSF_DEFAULT, except stress_testing.simulated_workload.
+        # - Selected admin and operator actions whose outcomes need to be visible, such as
+        #   account merges, campaign recipient creation and launch, and Internet Archive requests.
+        # All other tasks skip successful result writes by default, including per-request,
+        # per-save, and high-volume fan-out tasks. Failures and retries are still stored unless
+        # a task opts out with store_errors_even_if_ignored=False, as the synthetic workload does.
+        # Keep the "Stores results" route comments in sync with the task decorators.
         task_routes = {
             # OSF_HIGH
             'api.users.tasks.merge_users': {'queue': task_osf_high_queue},  # Support needs account merges applied promptly. Stores results.
@@ -789,15 +798,15 @@ class CeleryConfig:
             'scripts.triggered_no_login_email': {'queue': task_osf_notifications_queue, 'priority': TaskPriority.SHORT_IMPORTANT.value},  # Sends an individual no-login email.
         }
 
-        task_ignore_result = True
-        task_store_errors_even_if_ignored = True
-        result_extended = True
-
     broker_url = os.environ.get('BROKER_URL', f'amqp://{RABBITMQ_USERNAME}:{RABBITMQ_PASSWORD}@{RABBITMQ_HOST}:{RABBITMQ_PORT}/{RABBITMQ_VHOST}')
     broker_use_ssl = False
 
-    # Default RabbitMQ backend
-    result_backend = 'django-db'  # django-celery-results
+    task_ignore_result = True
+    task_store_errors_even_if_ignored = True
+    # task_track_started inherits Celery's False default to avoid a write when a task starts.
+    result_backend = 'django-db'
+    result_extended = False
+    result_expires = timedelta(days=3)  # Beat's daily backend cleanup deletes expired rows.
 
     beat_scheduler = 'django_celery_beat.schedulers:DatabaseScheduler'
 

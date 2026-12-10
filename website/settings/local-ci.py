@@ -60,6 +60,7 @@ class CeleryConfig(defaults.CeleryConfig):
     # In-memory result backend
     result_backend = 'cache'
     cache_backend = 'memory'
+    task_track_started = True
 
 # Triggered emails
 NO_ADDON_WAIT_TIME = timedelta(weeks=8)
