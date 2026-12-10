@@ -263,7 +263,7 @@ class GuidBulkUpdateRedirectUrl(PermissionRequiredMixin, FormView):
     The page does not wait for the update. The admin gets a confirmation message, and the outcome is
     emailed to them when the task finishes.
     """
-    permission_required = 'osf.view_guid'
+    permission_required = 'osf.change_guid_redirect'
     raise_exception = True
     template_name = 'guids/guid_bulk_update_redirect_url.html'
     form_class = GuidRedirectCsvUploadForm
@@ -288,7 +288,7 @@ class GuidBulkUpdateRedirectUrl(PermissionRequiredMixin, FormView):
 
 class GuidBulkUpdateRedirectUrlTemplate(PermissionRequiredMixin, View):
     """Download the CSV template for the bulk redirect update. Same permission as the upload page."""
-    permission_required = 'osf.view_guid'
+    permission_required = 'osf.change_guid_redirect'
     raise_exception = True
 
     def get(self, request, *args, **kwargs):
