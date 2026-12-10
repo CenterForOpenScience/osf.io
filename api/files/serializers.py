@@ -23,6 +23,7 @@ from osf.models import (
 
 from rest_framework import serializers as ser
 from rest_framework.fields import SkipField
+from osf.models.base import guid_redirect_url
 from website import settings
 from website.util import api_v2_url
 
@@ -263,8 +264,7 @@ class BaseFileSerializer(GuidRedirectUrlMixin, JSONAPISerializer):
     })
 
     def has_redirect_url(self, obj):
-        target_guid = Guid.load(obj.target._id)
-        return bool(target_guid and target_guid.redirect_url)
+        return bool(guid_redirect_url(obj))
 
     def absolute_url(self, obj):
         if obj.is_file:

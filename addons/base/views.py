@@ -35,6 +35,7 @@ from framework.flask import redirect
 from framework.sentry import log_exception
 from framework.transactions.handlers import no_auto_transaction
 from osf.metrics.events import OsfCountedUsageEvent
+from osf.models.base import guid_redirect_url
 from website import settings
 from addons.base import signals as file_signals
 from addons.base.utils import format_last_known_metadata, get_mfr_url
@@ -1168,10 +1169,10 @@ def persistent_file_download(auth, **kwargs):
             }
         )
 
-    project_guid = Guid.load(file.target._id)
-    if project_guid and project_guid.redirect_url:
+    redirect_url = guid_redirect_url(file)
+    if redirect_url:
         return _redirect_url_to_response(
-            project_guid.redirect_url,
+            redirect_url,
             status_code=http_status.HTTP_301_MOVED_PERMANENTLY
         )
 
