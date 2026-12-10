@@ -66,9 +66,9 @@ def update_guid_redirects(rows, requesting_user) -> GuidRedirectBatchReport:
         )
 
     report = GuidRedirectBatchReport()
-    seen_guids = set()
+    # Rows are applied in order, so if a guid appears more than once the last row's change is what remains.
     for row in rows:
-        report.results.append(_update_one_guid(row, requesting_user, seen_guids))
+        report.results.append(_update_one_guid(row, requesting_user))
     return report
 
 
@@ -135,7 +135,7 @@ def _row_from_cells(cells, positions):
     )
 
 
-def _update_one_guid(row, requesting_user, seen_guids):
+def _update_one_guid(row, requesting_user):
     guid_str = (row.guid or '').strip().lower()
     result = GuidRedirectResult(guid=guid_str, succeeded=False)
     if row.parse_error:
@@ -145,10 +145,6 @@ def _update_one_guid(row, requesting_user, seen_guids):
     if not guid_str:
         result.reason = 'guid is required'
         return result
-    if guid_str in seen_guids:
-        result.reason = 'duplicate guid in batch'
-        return result
-    seen_guids.add(guid_str)
 
     justification = (row.justification or '').strip()
     if not justification:

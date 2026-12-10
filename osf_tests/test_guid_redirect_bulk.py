@@ -123,7 +123,7 @@ class TestUpdateGuidRedirects:
 
         assert [result.reason for result in report.failed] == ['guid is required']
 
-    def test_duplicate_guid_in_batch_fails_second_occurrence(self, admin_user, project):
+    def test_duplicate_guid_in_batch_last_row_wins(self, admin_user, project):
         rows = [
             GuidRedirectRow(guid=project._id, redirect_url=GOOD_URL, justification='First'),
             GuidRedirectRow(guid=project._id, redirect_url='https://example.com/other', justification='Second'),
@@ -131,10 +131,30 @@ class TestUpdateGuidRedirects:
 
         report = update_guid_redirects(rows, admin_user)
 
-        assert [result.succeeded for result in report.results] == [True, False]
-        assert report.results[1].reason == 'duplicate guid in batch'
-        assert _guid(project._id).redirect_url == GOOD_URL
-        assert _log_entries(admin_user).count() == 1
+        assert [result.succeeded for result in report.results] == [True, True]
+        assert _guid(project._id).redirect_url == 'https://example.com/other'
+        assert _log_entries(admin_user).count() == 2
+
+    def test_duplicate_guid_in_batch_last_row_wins_when_clearing_url(self, admin_user, project):
+        rows = [
+            GuidRedirectRow(guid=project._id.upper(), redirect_url=GOOD_URL, justification='First'),
+            GuidRedirectRow(guid=f'  {project._id}  ', redirect_url=None, justification='Second'),
+        ]
+
+        report = update_guid_redirects(rows, admin_user)
+
+        assert [result.succeeded for result in report.results] == [True, True]
+        assert _guid(project._id).redirect_url is None
+
+    def test_blank_guids_are_not_treated_as_duplicates(self, admin_user):
+        rows = [
+            GuidRedirectRow(guid='', redirect_url=GOOD_URL, justification='Fix'),
+            GuidRedirectRow(guid='  ', redirect_url=GOOD_URL, justification='Fix'),
+        ]
+
+        report = update_guid_redirects(rows, admin_user)
+
+        assert [result.reason for result in report.failed] == ['guid is required', 'guid is required']
 
     def test_clearing_url_clears_redirect_automatically(self, admin_user, project):
         guid = _guid(project._id)
