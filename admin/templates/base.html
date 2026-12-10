@@ -325,16 +325,20 @@
                   </ul>
               </div>
           {% endif %}
-          {% if perms.osf.view_guid %}
+          {% if perms.osf.view_guid or perms.osf.change_guid_redirect %}
               <li>
                   <a role="button" data-toggle="collapse" href="#collapseGuids"><i class='fa fa-caret-down'></i> Guids </a>
               </li>
               <li>
                   <div class="collapse" id="collapseGuids">
                       <ul class="sidebar-menu sidebar-menu-inner">
+                          {% if perms.osf.view_guid %}
                           <li><a href="{% url 'guids:search' %}"><i class='fa fa-link'></i> <span>Search Guid</span></a></li>
                           <li><a href="{% url 'guids:guids_list' %}"><i class='fa fa-link'></i> <span>List Guids</span></a></li>
+                          {% endif %}
+                          {% if perms.osf.change_guid_redirect %}
                           <li><a href="{% url 'guids:guid_bulk_update_redirect_url' %}"><i class='fa fa-link'></i> <span>Update Redirect URLs</span></a></li>
+                          {% endif %}
                       </ul>
                   </div>
               </li>

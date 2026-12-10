@@ -37,7 +37,7 @@
                 <tr><th>Creator</th><td>{{ creator }}</td></tr>
             </tbody>
         </table>
-        {% if perms.osf.remove_guid and can_edit_redirect_url %}
+        {% if perms.osf.change_guid_redirect and can_edit_redirect_url %}
             <h3>Edit Redirect URL</h3>
             <form method="post" action="{% url 'guids:redirect_url' guid=guid_id %}">
                 {% csrf_token %}
