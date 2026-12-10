@@ -13,7 +13,6 @@ from framework.auth import Auth
 from addons.osfstorage.models import OsfStorageFile, OsfStorageFileNode, OsfStorageFolder
 from osf.models import BaseFileNode, NotificationTypeEnum
 from osf.exceptions import ValidationError
-from osf.utils.permissions import WRITE, ADMIN
 
 from osf_tests.factories import ProjectFactory, UserFactory, PreprintFactory, RegionFactory, NodeFactory
 
@@ -27,7 +26,7 @@ from osf import models
 from addons.osfstorage import utils
 from addons.osfstorage import settings
 from tests.utils import capture_notifications
-from website.files.exceptions import FileNodeCheckedOutError, FileNodeIsPrimaryFile
+from website.files.exceptions import FileNodeIsPrimaryFile
 
 SessionStore = import_module(django_conf_settings.SESSION_ENGINE).SessionStore
 
@@ -940,98 +939,3 @@ class TestOsfStorageFileVersion(StorageTestCase):
         version.reload()
         assert 'archive' in version.metadata
         assert version.metadata['archive'] == 'glacier'
-
-
-@pytest.mark.django_db
-class TestOsfStorageCheckout(StorageTestCase):
-    def setUp(self):
-        super().setUp()
-        self.user = factories.AuthUserFactory()
-        self.node = ProjectFactory(creator=self.user)
-        self.osfstorage = self.node.get_addon('osfstorage')
-        self.root_node = self.osfstorage.get_root()
-        self.file = self.root_node.append_file('3005')
-
-    def test_checkout_logs(self):
-        non_admin = factories.AuthUserFactory()
-        self.node.add_contributor(non_admin, permissions=WRITE)
-        self.node.save()
-        self.file.check_in_or_out(non_admin, non_admin, save=True)
-        self.file.reload()
-        self.node.reload()
-        assert self.file.checkout == non_admin
-        assert self.node.logs.latest().action == 'checked_out'
-        assert self.node.logs.latest().user == non_admin
-
-        self.file.check_in_or_out(self.user, None, save=True)
-        self.file.reload()
-        self.node.reload()
-        assert self.file.checkout is None
-        assert self.node.logs.latest().action == 'checked_in'
-        assert self.node.logs.latest().user == self.user
-
-        self.file.check_in_or_out(self.user, self.user, save=True)
-        self.file.reload()
-        self.node.reload()
-        assert self.file.checkout == self.user
-        assert self.node.logs.latest().action == 'checked_out'
-        assert self.node.logs.latest().user == self.user
-
-        with pytest.raises(FileNodeCheckedOutError):
-            self.file.check_in_or_out(non_admin, None, save=True)
-
-        with pytest.raises(FileNodeCheckedOutError):
-            self.file.check_in_or_out(non_admin, non_admin, save=True)
-
-    def test_delete_checked_out_file(self):
-        self.file.check_in_or_out(self.user, self.user, save=True)
-        self.file.reload()
-        assert self.file.checkout == self.user
-        with pytest.raises(FileNodeCheckedOutError):
-            self.file.delete()
-
-    def test_delete_folder_with_checked_out_file(self):
-        folder = self.root_node.append_folder('folder')
-        self.file.move_under(folder)
-        self.file.check_in_or_out(self.user, self.user, save=True)
-        self.file.reload()
-        assert self.file.checkout == self.user
-        with pytest.raises(FileNodeCheckedOutError):
-            folder.delete()
-
-    def test_move_checked_out_file(self):
-        self.file.check_in_or_out(self.user, self.user, save=True)
-        self.file.reload()
-        assert self.file.checkout == self.user
-        folder = self.root_node.append_folder('folder')
-        with pytest.raises(FileNodeCheckedOutError):
-            self.file.move_under(folder)
-
-    def test_checked_out_merge(self):
-        user = factories.AuthUserFactory()
-        node = ProjectFactory(creator=user)
-        osfstorage = node.get_addon('osfstorage')
-        root_node = osfstorage.get_root()
-        file = root_node.append_file('test_file')
-        user_merge_target = factories.AuthUserFactory()
-        file.check_in_or_out(user, user, save=True)
-        file.reload()
-        assert file.checkout == user
-        user_merge_target.merge_user(user)
-        file.reload()
-        assert user_merge_target.id == file.checkout.id
-
-    def test_remove_contributor_with_checked_file(self):
-        user = factories.AuthUserFactory()
-        models.Contributor.objects.create(
-            node=self.node,
-            user=user,
-            visible=True
-        )
-        self.node.add_permission(user, ADMIN)
-        self.file.check_in_or_out(self.user, self.user, save=True)
-        self.file.reload()
-        assert self.file.checkout == self.user
-        self.file.target.remove_contributors([self.user], save=True)
-        self.file.reload()
-        assert self.file.checkout is None

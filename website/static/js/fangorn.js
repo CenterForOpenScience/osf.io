@@ -411,10 +411,7 @@ function inheritFromParent(item, parent, fields) {
  */
 function _fangornResolveToggle(item) {
     var toggleMinus = m('i.fa.fa-minus', ' '),
-        togglePlus = m('i.fa.fa-plus', ' '),
-    // padding added so that this overlaps the toggle-icon div and prevent cursor change into pointer for checkout icons.
-        checkedByUser = m('i.fa.fa-sign-out.text-muted[style="font-size: 120%; cursor: default; padding-top: 10px; padding-bottom: 10px; padding-right: 4px;"]', ''),
-        checkedByOther = m('i.fa.fa-sign-out[style="color: #d9534f; font-size: 120%; cursor: default; padding-top: 10px; padding-bottom: 10px; padding-right: 4px;"]', '');
+        togglePlus = m('i.fa.fa-plus', ' ');
     // check if folder has children whether it's lazyloaded or not.
     if (item.kind === 'folder' && item.depth > 1) {
         if(!item.data.permissions.view){
@@ -424,14 +421,6 @@ function _fangornResolveToggle(item) {
             return toggleMinus;
         }
         return togglePlus;
-    }
-    if (item.data.provider === 'osfstorage' && item.kind === 'file') {
-        if (item.data.extra && item.data.extra.checkout) {
-            if (item.data.extra.checkout._id === window.contextVars.currentUser.id){
-                return checkedByUser;
-            }
-            return checkedByOther;
-        }
     }
     return '';
 }
@@ -1315,34 +1304,6 @@ function _removeEvent (event, items, col) {
     }
 }
 
-function doCheckout(item, checkout, showError) {
-    return $osf.ajaxJSON(
-        'PUT',
-        window.contextVars.apiV2Prefix + 'files' + item.data.path + '/',
-        {
-            isCors: true,
-            data: {
-                data: {
-                    id: item.data.path.replace('/', ''),
-                    type: 'files',
-                    attributes: {
-                        checkout: checkout
-                    }
-                }
-            }
-        }
-    ).done(function(xhr) {
-        if (showError) {
-            window.location.reload();
-        }
-    }).fail(function(xhr) {
-        if (showError) {
-            $osf.growl('Error', 'Unable to check out file. This is most likely due to the file being already checked-out' +
-                ' by another user.');
-        }
-    });
-}
-
 /**
  * Submit to Boa in Action Column
  * @param event DOM event object for click
@@ -2105,52 +2066,12 @@ var FGItemButtons = {
                         }, 'View'));
                 }
                 if (item.data.permissions && item.data.permissions.edit) {
-                    if (item.data.provider === 'osfstorage') {
-                        if (!item.data.extra.checkout){
-                            rowButtons.push(
-                                m.component(FGButton, {
-                                    onclick: function(event) { _removeEvent.call(tb, event, [item]); },
-                                    icon: 'fa fa-trash',
-                                    className: 'text-danger'
-                                }, 'Delete'));
-
-                            rowButtons.push(
-                                m.component(FGButton, {
-                                    onclick: function(event) {
-                                        tb.modal.update(m('', [
-                                            m('p', 'This would mean ' +
-                                                'other contributors cannot edit, delete or upload new versions of this file ' +
-                                                'as long as it is checked-out. You can check it back in at anytime.')
-                                        ]), m('', [
-                                            m('a.btn.btn-default', {onclick: function() {tb.modal.dismiss();}}, 'Cancel'), //jshint ignore:line
-                                            m('a.btn.btn-warning', {onclick: function() {
-                                                doCheckout(item, window.contextVars.currentUser.id, true);
-                                            }}, 'Check out file')
-                                        ]), m('h3.break-word.modal-title', 'Confirm file check-out?'));
-                                    },
-                                    icon: 'fa fa-sign-out',
-                                    className : 'text-warning'
-                                }, 'Check out file'));
-                        } else if (item.data.extra.checkout && item.data.extra.checkout._id === window.contextVars.currentUser.id) {
-                            rowButtons.push(
-                                m.component(FGButton, {
-                                    onclick: function(event) {
-                                        doCheckout(item, null, true);
-                                    },
-                                    icon: 'fa fa-sign-in',
-                                    className : 'text-warning'
-                                }, 'Check in file')
-                            );
-                        }
-                    } else {
-                        rowButtons.push(
+                    rowButtons.push(
                         m.component(FGButton, {
                             onclick: function (event) { _removeEvent.call(tb, event, [item]); },
                             icon: 'fa fa-trash',
                             className: 'text-danger'
                         }, 'Delete'));
-
-                    }
                 }
                 if(storageAddons[item.data.provider].externalView) {
                     var providerFullName = storageAddons[item.data.provider].fullName;
@@ -2170,7 +2091,7 @@ var FGItemButtons = {
                     }, 'Download as zip')
                 );
             }
-            if (item.data.provider && !item.data.isAddonRoot && item.data.permissions && item.data.permissions.edit && (item.data.provider !== 'osfstorage' || !item.data.extra.checkout)) {
+            if (item.data.provider && !item.data.isAddonRoot && item.data.permissions && item.data.permissions.edit) {
                 rowButtons.push(
                     m.component(FGButton, {
                         onclick: function () {

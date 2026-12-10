@@ -19,7 +19,13 @@ from mako.lexer import Lexer
 from mako.parsetree import ControlLine
 from string import Formatter
 from osf.email import _render_email_html
-from osf.email.notification_campaign import FILTER_PRESETS, counter_subquery, build_campaign_filter_query, get_campaign_recipient_stats
+from osf.email.notification_campaign import (
+    CHECKOUT_OWNERS_PRESET,
+    FILTER_PRESETS,
+    build_campaign_filter_query,
+    counter_subquery,
+    get_campaign_recipient_stats,
+)
 from website import settings
 from urllib.parse import urlencode
 
@@ -705,6 +711,7 @@ class NotificationCampaignCreateView(PermissionRequiredMixin, CreateView):
         context['filter_fields'] = filter_fields
         context['filters'] = []
         context['predefined_filters'] = FILTER_PRESETS.keys()
+        context['checkout_owners_preset'] = CHECKOUT_OWNERS_PRESET
         context['default_context'] = json.dumps({'domain': settings.DOMAIN, 'osf_contact_email': settings.OSF_CONTACT_EMAIL}, indent=4)
         context['bulk_defaults'] = NotificationCampaignCreateForm.BULK_EXECUTION_DEFAULTS
         return context

@@ -78,51 +78,6 @@ class TestMove():
         res = app.post_json(move_url, signed_payload, expect_errors=False)
         assert res.status_code == 200
 
-    def test_move_checkedout_file(self, app, file, user, move_url, signed_payload):
-        file.checkout = user
-        file.save()
-        res = app.post_json(move_url, signed_payload, expect_errors=True)
-        assert res.status_code == 400
-        assert b'Cannot move file as it is checked out.' in res._app_iter[0]
-
-    def test_move_checked_out_file_in_folder(self, app, root_node, user, folder, folder_two, move_url):
-        file = folder.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(move_url, signed_payload, expect_errors=True)
-        assert res.status_code == 400
-        assert 'Cannot move file as it is checked out.' in res.json['errors'][0]['detail']
-
-    def test_move_checkedout_file_two_deep_in_folder(self, app, root_node, user, folder, folder_two, move_url):
-        folder_nested = folder.append_folder('Nested')
-        file = folder_nested.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(move_url, signed_payload, expect_errors=True)
-        assert res.status_code == 400
-        assert 'Cannot move file as it is checked out.' in res.json['errors'][0]['detail']
-
     def test_move_file_out_of_node(self, app, user, move_url, root_node, node, node_two, node_two_root_node, folder):
         # project having a preprint should not block other moves
         node.preprint_file = root_node.append_file('far')
@@ -313,51 +268,6 @@ class TestMovePreprint():
     def test_move_hook(self, app, move_url, signed_payload, folder, file):
         res = app.post_json(move_url, signed_payload, expect_errors=False)
         assert res.status_code == 200
-
-    def test_move_checkedout_file(self, app, file, user, move_url, signed_payload):
-        file.checkout = user
-        file.save()
-        res = app.post_json(move_url, signed_payload, expect_errors=True)
-        assert res.status_code == 400
-        assert b'Cannot move file as it is checked out.' in res._app_iter[0]
-
-    def test_move_checked_out_file_in_folder(self, app, root_node, user, folder, folder_two, move_url):
-        file = folder.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(move_url, signed_payload, expect_errors=True)
-        assert res.status_code == 400
-        assert 'Cannot move file as it is checked out.' in res.json['errors'][0]['detail']
-
-    def test_move_checkedout_file_two_deep_in_folder(self, app, root_node, user, folder, folder_two, move_url):
-        folder_nested = folder.append_folder('Nested')
-        file = folder_nested.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(move_url, signed_payload, expect_errors=True)
-        assert res.status_code == 400
-        assert 'Cannot move file as it is checked out.' in res.json['errors'][0]['detail']
 
     def test_move_primary_file_out_of_node(self, app, user, move_url, root_node, preprint, node_two, node_two_root_node, folder):
         file = folder.append_file('No I don\'t wanna go')
@@ -570,48 +480,6 @@ class TestCopy():
         res = app.post_json(copy_url, signed_payload, expect_errors=False)
         assert res.status_code == 201
 
-    def test_copy_checkedout_file(self, app, file, user, copy_url, signed_payload):
-        file.checkout = user
-        file.save()
-        res = app.post_json(copy_url, signed_payload, expect_errors=True)
-        assert res.status_code == 201
-
-    def test_copy_checked_out_file_in_folder(self, app, root_node, user, folder, folder_two, copy_url):
-        file = folder.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(copy_url, signed_payload, expect_errors=True)
-        assert res.status_code == 201
-
-    def test_copy_checkedout_file_two_deep_in_folder(self, app, root_node, user, folder, folder_two, copy_url):
-        folder_nested = folder.append_folder('Nested')
-        file = folder_nested.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(copy_url, signed_payload, expect_errors=True)
-        assert res.status_code == 201
-
     def test_copy_preprint_file_out_of_node(self, app, user, copy_url, root_node, node, node_two, node_two_root_node, folder):
         file = folder.append_file('No I don\'t wanna go')
         node.preprint_file = file
@@ -768,49 +636,6 @@ class TestCopyPreprint():
 
     def test_copy_hook(self, app, copy_url, signed_payload, folder, file):
         res = app.post_json(copy_url, signed_payload, expect_errors=False)
-        assert res.status_code == 201
-
-    def test_copy_checkedout_file(self, app, file, user, copy_url, signed_payload):
-        file.checkout = user
-        file.save()
-        res = app.post_json(copy_url, signed_payload, expect_errors=True)
-        assert res.status_code == 201
-
-    def test_copy_checked_out_file_in_folder(self, app, root_node, user, folder, folder_two, copy_url):
-        file = folder.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-
-        res = app.post_json(copy_url, signed_payload, expect_errors=True)
-        assert res.status_code == 201
-
-    def test_copy_checkedout_file_two_deep_in_folder(self, app, root_node, user, folder, folder_two, copy_url):
-        folder_nested = folder.append_folder('Nested')
-        file = folder_nested.append_file('No I don\'t wanna go')
-        file.checkout = user
-        file.save()
-
-        signed_payload = sign_payload({
-            'source': folder._id,
-            'target': root_node._id,
-            'user': user._id,
-            'destination': {
-                'parent': folder_two._id,
-                'target': folder_two.target._id,
-                'name': folder_two.name,
-            }
-        })
-        res = app.post_json(copy_url, signed_payload, expect_errors=True)
         assert res.status_code == 201
 
     def test_copy_preprint_file_out_of_preprint(self, app, user, copy_url, root_node, preprint, node_two, node_two_root_node, folder):
