@@ -16,7 +16,7 @@ def checkin_files_by_user(node, user):
     enqueue_postcommit_task(checkin_files_task, (node._id, user._id, ), {}, celery=True)
 
 
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def checkin_files_task(node_id, user_id):
     with transaction.atomic():
         AbstractNode = apps.get_model('osf.AbstractNode')
@@ -39,7 +39,7 @@ def delete_files(node):
     enqueue_postcommit_task(delete_files_task, (node._id, ), {}, celery=True)
 
 
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def delete_files_task(node_id):
     with transaction.atomic():
         Guid = apps.get_model('osf.Guid')

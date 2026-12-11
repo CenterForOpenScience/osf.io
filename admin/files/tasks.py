@@ -9,7 +9,7 @@ from framework.celery_tasks import app
 logger = logging.getLogger(__name__)
 
 
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task(ignore_result=False)
 def purge_file_version_task(version_pk):
 
     from google.cloud.storage.client import Client

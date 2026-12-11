@@ -91,7 +91,7 @@ def main():
 
     logger.info(f'Auto-approved {count} of {len(pending_embargo_termination_requests)} embargo termination requests')
 
-@celery_app.task(name='scripts.approve_embargo_terminations')
+@celery_app.task(name='scripts.approve_embargo_terminations', ignore_result=False)
 def run_main(dry_run=True):
     if not dry_run:
         scripts_utils.add_file_logger(logger, __file__)
