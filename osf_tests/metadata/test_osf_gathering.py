@@ -170,22 +170,22 @@ class TestOsfGathering(TestCase):
         project_guid.save()
 
         assert_triples(osf_gathering.gather_identifiers(self.projectfocus), {
-            (self.projectfocus.iri, DCTERMS.identifier, Literal(self.projectfocus.iri)),
             (self.projectfocus.iri, DCTERMS.isReplacedBy, Literal(project_redirect_url)),
+            (self.projectfocus.iri, OWL.sameAs, URIRef(project_redirect_url)),
+            (self.projectfocus.iri, DCTERMS.identifier, Literal(self.projectfocus.iri)),
         })
 
         preprint_redirect_url = 'https://example.org/preprints/redirected'
         preprint_guid = self.preprint.guids.first()
         preprint_guid.redirect_url = preprint_redirect_url
         preprint_guid.save()
-        _sameAs_iri = URIRef('https://doi.org/None/FK2osf.io/' + self.preprint._id)
         _identifier_iri = Literal('https://doi.org/None/FK2osf.io/' + self.preprint._id)
 
         assert_triples(osf_gathering.gather_identifiers(self.preprintfocus), {
-            (self.preprintfocus.iri, OWL.sameAs, _sameAs_iri),
+            (self.preprintfocus.iri, DCTERMS.isReplacedBy, Literal(preprint_redirect_url)),
+            (self.preprintfocus.iri, OWL.sameAs, URIRef(preprint_redirect_url)),
             (self.preprintfocus.iri, DCTERMS.identifier, _identifier_iri),
             (self.preprintfocus.iri, DCTERMS.identifier, Literal(self.preprintfocus.iri)),
-            (self.preprintfocus.iri, DCTERMS.isReplacedBy, Literal(preprint_redirect_url)),
         })
 
     def test_gather_flexible_types(self):
