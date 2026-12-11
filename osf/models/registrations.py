@@ -225,6 +225,13 @@ class Registration(AbstractNode):
         return schema._id if schema else None
 
     @property
+    def resource_type_general(self):
+        """DataCite resourceTypeGeneral of the registration. Users can't change it."""
+        if self.provider and self.provider._id == 'dataarchive':
+            return 'Dataset'
+        return 'StudyRegistration'
+
+    @property
     def is_registration(self):
         """For v1 compat."""
         return True

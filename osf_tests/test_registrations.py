@@ -190,12 +190,18 @@ class TestRegisterNode:
 
     def test_guid_metadata(self, project, auth):
         GuidMetadataRecord.objects.for_guid(project._id).update(
-            new_values={'language': 'blarg'},
+            new_values={'language': 'blarg', 'resource_type_general': 'Dataset'},
             auth=auth,
         )
         reg = factories.RegistrationFactory(project=project)
         reg_guid_metadata = GuidMetadataRecord.objects.get(guid=reg.guids.first())
         assert reg_guid_metadata.language == 'blarg'
+        assert reg_guid_metadata.resource_type_general == ''  # see Registration.resource_type_general
+
+    def test_resource_type_general(self, project):
+        assert factories.RegistrationFactory(project=project).resource_type_general == 'StudyRegistration'
+        data_archive = factories.RegistrationProviderFactory(_id='dataarchive')
+        assert factories.RegistrationFactory(project=project, provider=data_archive).resource_type_general == 'Dataset'
 
     def test_nodes(self, project, user):
 

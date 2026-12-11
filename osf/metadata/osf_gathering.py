@@ -283,10 +283,6 @@ BEPRESS_SUBJECT_SCHEME_TITLE = 'bepress Digital Commons Three-Tiered Taxonomy'
 
 DATACITE_RESOURCE_TYPE_BY_OSF_TYPE = {
     OSF.Preprint: 'Preprint',
-    OSF.Registration: {
-        'all': 'StudyRegistration',
-        'dataarchive': 'Dataset'
-    },
 }
 
 
@@ -330,7 +326,6 @@ class OsfFocus(gather.Focus):
         super().__init__(
             iri=rdflib.URIRef(osf_item.get_semantic_iri()),
             rdftype=osfmap_type(osf_item),
-            provider_id=osf_item.provider._id if (osf_item and getattr(osf_item, 'type', '') == 'osf.registration' and osf_item.provider) else None
         )
         self.dbmodel = osf_item
         try:
@@ -358,14 +353,15 @@ def gather_identifiers(focus: gather.Focus):
 @gather.er(DCTERMS.type)
 def gather_flexible_types(focus):
     _type_label = None
-    try:
-        _type_label = focus.guid_metadata_record.resource_type_general
-    except AttributeError:
-        pass
-    if not _type_label:
-        _type_label = DATACITE_RESOURCE_TYPE_BY_OSF_TYPE.get(focus.rdftype)
-        if isinstance(_type_label, dict):
-            _type_label = _type_label.get('dataarchive') if focus.provider_id == 'dataarchive' else _type_label.get('all')
+    if focus.rdftype in (OSF.Registration, OSF.RegistrationComponent):
+        _type_label = focus.dbmodel.resource_type_general  # users can't change it
+    else:
+        try:
+            _type_label = focus.guid_metadata_record.resource_type_general
+        except AttributeError:
+            pass
+        if not _type_label:
+            _type_label = DATACITE_RESOURCE_TYPE_BY_OSF_TYPE.get(focus.rdftype)
     if _type_label in DATACITE_RESOURCE_TYPES_GENERAL:
         _type_ref = DATACITE[_type_label]
         yield (DCTERMS.type, _type_ref)
