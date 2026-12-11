@@ -344,21 +344,20 @@ class OsfFocus(gather.Focus):
 
 @gather.er(DCTERMS.identifier, rdflib.OWL.sameAs)
 def gather_identifiers(focus: gather.Focus):
+    redirect_url = osfdb.base.guid_redirect_url(focus.dbmodel)
+    if redirect_url:
+        yield (DCTERMS.isReplacedBy, rdflib.Literal(redirect_url))
+        yield (OWL.sameAs, rdflib.URIRef(redirect_url))
+
     try:
         _iris = focus.dbmodel.get_semantic_iris()
     except AttributeError:
         pass
     else:
         for _iri in _iris:
-            if _iri != str(focus.iri):
+            if not redirect_url and _iri != str(focus.iri):
                 yield (OWL.sameAs, rdflib.URIRef(_iri))
             yield (DCTERMS.identifier, rdflib.Literal(_iri))
-
-    _guids = getattr(focus.dbmodel, 'guids', None)
-    if _guids is not None:
-        for _guid in _guids.all():
-            if _guid.redirect_url:
-                yield (DCTERMS.isReplacedBy, rdflib.Literal(_guid.redirect_url))
 
 
 @gather.er(DCTERMS.type)
