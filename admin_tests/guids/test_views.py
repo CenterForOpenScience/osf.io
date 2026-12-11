@@ -1,8 +1,11 @@
+import contextlib
 from unittest import mock
 
 import pytest
+from django.contrib import messages
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import Http404
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
@@ -169,6 +172,56 @@ class TestGuidReassignView(AdminTestCase):
         assert response.status_code == 302
         assert Guid.objects.filter(_id=guid).exists()
         assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+
+def _post_reassign(guid):
+    request = RequestFactory().post('/fake', {'justification': 'because'})
+    patch_messages(request)
+    request.user = user_in_group('remove_guid')
+    response = GuidReassignView.as_view()(request, guid=guid)
+    return response, [(message.level, str(message)) for message in request._messages]
+
+
+@pytest.mark.usefixtures('no_gv_addons')
+@override_settings(GUID_REASSIGN_ENABLED=True)
+class TestGuidReassignUnexpectedError(AdminTestCase):
+    def test_admin_is_told_that_nothing_changed(self):
+        node = NodeFactory()
+        guid = node._id
+        with mock.patch('osf.utils.guid_reference_rewrite.rewrite_stored_references', side_effect=RuntimeError):
+            response, notices = _post_reassign(guid)
+
+        assert response.url == reverse('guids:detail', kwargs={'guid': guid})
+        assert len(notices) == 1
+        level, text = notices[0]
+        assert level == messages.ERROR
+        assert 'Nothing was changed' in text
+        assert Guid.objects.filter(_id=guid).exists()
+        assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+    def test_admin_is_told_when_a_step_after_commit_fails(self):
+        node = NodeFactory()
+        old_id = node._id
+        real_atomic = transaction.atomic
+
+        @contextlib.contextmanager
+        def atomic_with_failing_on_commit():
+            with real_atomic():
+                yield
+            raise RuntimeError('on_commit callback failed')
+
+        with mock.patch('admin.guids.views.transaction', mock.Mock(atomic=atomic_with_failing_on_commit)):
+            response, notices = _post_reassign(old_id)
+
+        new_id = type(node).objects.get(pk=node.pk)._id
+        assert new_id != old_id
+        assert response.url == reverse('guids:detail', kwargs={'guid': new_id})
+        assert [level for level, _ in notices] == [messages.WARNING]
+        assert 'follow-up step failed' in notices[0][1]
+        assert AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+    def test_view_is_not_wrapped_in_the_request_transaction(self):
+        assert 'default' in GuidReassignView.as_view()._non_atomic_requests
 
 
 @override_settings(GUID_REASSIGN_ENABLED=True)

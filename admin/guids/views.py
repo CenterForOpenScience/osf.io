@@ -7,6 +7,7 @@ from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch, reverse
+from django.utils.decorators import method_decorator
 from django.views.generic import FormView, TemplateView, View
 
 from admin.base.forms import GuidForm
@@ -104,6 +105,8 @@ class GuidDetailView(PermissionRequiredMixin, TemplateView):
         return super().get_context_data(**kwargs)
 
 
+# not wrapped in the request transaction, so that failures at commit time can be reported
+@method_decorator(transaction.non_atomic_requests, name='dispatch')
 class GuidReassignView(PermissionRequiredMixin, View):
     """Remove a guid from its object and give the object a new one, freeing the old id."""
     permission_required = 'osf.remove_guid'
@@ -120,6 +123,8 @@ class GuidReassignView(PermissionRequiredMixin, View):
         if not form.is_valid():
             messages.error(request, 'A justification is required.')
             return redirect(detail_url)
+        old_id = new_id = None
+        follow_up_failed = False
         try:
             with transaction.atomic():
                 old_id, new_id, referent = reassign_guid(guid_str)
@@ -134,6 +139,15 @@ class GuidReassignView(PermissionRequiredMixin, View):
         except GuidReassignError as exc:
             messages.error(request, str(exc))
             return redirect(detail_url)
+        except Exception:
+            logger.exception('Admin guid reassignment failed: guid=%s admin_user_pk=%s', guid_str, request.user.id)
+            if Guid.objects.filter(_id=guid_str).exists():
+                messages.error(
+                    request,
+                    f'Guid {guid_str} could not be reassigned because of an unexpected error. Nothing was changed.',
+                )
+                return redirect(detail_url)
+            follow_up_failed = True  # the old guid is gone, so the error came from a step run after the commit
         # Logged after the transaction commits so cloud logs show what happened and the change can be reversed.
         logger.warning(
             'Admin guid reassignment: old_guid=%s new_guid=%s referent_type=%s referent_pk=%s referent=%s '
@@ -141,5 +155,12 @@ class GuidReassignView(PermissionRequiredMixin, View):
             old_id, new_id, type(referent).__name__, referent.pk, referent_description,
             request.user.id, getattr(request.user, '_id', None), form.cleaned_data['justification'],
         )
-        messages.success(request, f'Guid {old_id} was removed. The object now has guid {new_id}.')
+        if follow_up_failed:
+            messages.warning(
+                request,
+                f'Guid {old_id} was removed and the object now has guid {new_id}, but a follow-up step failed. '
+                'Do not retry; ask a support to check the logs.',
+            )
+        else:
+            messages.success(request, f'Guid {old_id} was removed. The object now has guid {new_id}.')
         return redirect(reverse('guids:detail', kwargs={'guid': new_id}))

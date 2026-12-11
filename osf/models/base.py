@@ -140,6 +140,8 @@ def reassign_guid(guid):
         referent.__dict__.pop('_id', None)
         getattr(referent, '_prefetched_objects_cache', {}).pop('guids', None)
 
+        if isinstance(referent, OSFUser):
+            transaction.on_commit(lambda: remove_sessions_for_user(referent))
         rewrite_log_references_in_transaction(referent, old_id, new_id)
         rewrite_stored_references(referent, old_id, new_id)
 
@@ -147,7 +149,6 @@ def reassign_guid(guid):
             transaction.on_commit(lambda: search.update_node(referent))
         elif isinstance(referent, OSFUser):
             transaction.on_commit(lambda: search.update_user(referent))
-            transaction.on_commit(lambda: remove_sessions_for_user(referent))
         transaction.on_commit(lambda: update_share_after_guid_reassign(referent, old_id))
     return old_id, new_id, referent
 
