@@ -1,4 +1,3 @@
-from django.contrib.contenttypes.models import ContentType
 from django.http import Http404
 import rest_framework
 
@@ -61,13 +60,5 @@ class CustomItemMetadataDetail(JSONAPIBaseView, rest_framework.generics.Retrieve
             )
         except osfdb.base.InvalidGuid:
             raise Http404
-        # return 'resource_type_general'='Dataset' if Registration provider is  'dataarchive'
-        if (
-            metadata_record.resource_type_general == ''
-            and metadata_record.guid.content_type_id == ContentType.objects.get_for_model(osfdb.Registration).id
-        ):
-            registration = osfdb.Registration.objects.filter(id=metadata_record.guid.object_id).first()
-            if registration and registration.provider and registration.provider._id == 'dataarchive':
-                metadata_record.resource_type_general = 'Dataset'
         self.check_object_permissions(self.request, metadata_record)
         return metadata_record

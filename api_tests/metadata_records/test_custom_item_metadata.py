@@ -4,12 +4,13 @@ from waffle.testutils import override_flag
 from api.base.settings.defaults import API_BASE
 from api.preprints.permissions import MIGRATED_PREPRINT_ERROR
 from osf import features
-from osf.models import GuidMetadataRecord, Preprint
+from osf.models import GuidMetadataRecord, Preprint, Registration
 from osf.utils import permissions
 from osf_tests.factories import (
     AuthUserFactory,
     ProjectFactory,
     RegistrationFactory,
+    RegistrationProviderFactory,
     PreprintFactory,
 )
 from .utils import ExpectedMetadataRecord
@@ -321,9 +322,12 @@ class TestCustomItemMetadataRecordDetail:
             expected = ExpectedMetadataRecord()
             expected.id = osfguid._id
 
-            # can PUT
+            # can PUT (a registration's resource type is ignored, see TestCustomItemMetadataRegistrationResourceType)
             expected.language = 'nga'
-            expected.resource_type_general = 'Text'
+            updated_fields = {'language': {'old': '', 'new': 'nga'}}
+            if not isinstance(osfguid.referent, Registration):
+                expected.resource_type_general = 'Text'
+                updated_fields['resource_type_general'] = {'old': '', 'new': 'Text'}
             res = app.put_json_api(
                 self.make_url(osfguid),
                 self.make_payload(
@@ -339,10 +343,7 @@ class TestCustomItemMetadataRecordDetail:
             self.assert_expected_log(
                 osfguid,
                 user=anybody_with_write_permission,
-                updated_fields={
-                    'language': {'old': '', 'new': 'nga'},
-                    'resource_type_general': {'old': '', 'new': 'Text'},
-                },
+                updated_fields=updated_fields,
             )
 
             # cannot PUT invalid resource_type_general
@@ -583,7 +584,7 @@ class TestCustomItemMetadataProjectReadOnly:
         assert res.status_code == 200
         record = GuidMetadataRecord.objects.get(guid=registration.guids.first())
         assert record.language == 'en'
-        assert record.resource_type_general == 'Text'
+        assert record.resource_type_general == ''  # can't be set on a registration
 
     def test_put_not_blocked_for_preprint_when_project_read_only_flag_active(self, app, user):
         preprint = PreprintFactory(creator=user)
@@ -628,3 +629,71 @@ class TestCustomItemMetadataMigratedPreprint:
         res = app.put_json_api(url, payload, auth=user.auth, expect_errors=True)
         assert res.status_code == 403
         assert res.json['errors'][0]['detail'] == MIGRATED_PREPRINT_ERROR
+
+
+@pytest.mark.django_db
+class TestCustomItemMetadataRegistrationResourceType:
+
+    @pytest.fixture()
+    def user(self):
+        return AuthUserFactory()
+
+    @pytest.fixture()
+    def registration(self, user):
+        return RegistrationFactory(creator=user, is_public=True)
+
+    @pytest.fixture()
+    def data_archive_registration(self, user):
+        return RegistrationFactory(creator=user, is_public=True, provider=RegistrationProviderFactory(_id='dataarchive'))
+
+    def url(self, registration):
+        return f'/{API_BASE}custom_item_metadata_records/{registration._id}/'
+
+    def payload(self, registration, **attributes):
+        return {
+            'data': {
+                'id': registration._id,
+                'type': 'custom-item-metadata-records',
+                'attributes': attributes,
+            }
+        }
+
+    def test_get_shows_the_registration_type(self, app, user, registration, data_archive_registration):
+        res = app.get(self.url(registration), auth=user.auth)
+        assert res.json['data']['attributes']['resource_type_general'] == 'StudyRegistration'
+        res = app.get(self.url(data_archive_registration), auth=user.auth)
+        assert res.json['data']['attributes']['resource_type_general'] == 'Dataset'
+
+        # registrations used to copy their project's resource type, and users could change it
+        record = GuidMetadataRecord.objects.for_guid(registration._id)
+        record.resource_type_general = 'JournalArticle'
+        record.save()
+        res = app.get(self.url(registration), auth=user.auth)
+        assert res.json['data']['attributes']['resource_type_general'] == 'StudyRegistration'
+
+    def test_put_ignores_the_resource_type(self, app, user, registration, data_archive_registration):
+        for reg, shown_type in ((registration, 'StudyRegistration'), (data_archive_registration, 'Dataset')):
+            # what the frontend sends when the language is edited
+            res = app.put_json_api(
+                self.url(reg),
+                self.payload(reg, language='en', resource_type_general='StudyRegistration'),
+                auth=user.auth,
+            )
+            assert res.status_code == 200
+            assert res.json['data']['attributes']['language'] == 'en'
+            assert res.json['data']['attributes']['resource_type_general'] == shown_type
+            record = GuidMetadataRecord.objects.get(guid=reg.guids.first())
+            assert (record.language, record.resource_type_general) == ('en', '')
+            assert reg.logs.first().params['updated_fields'] == {'language': {'old': '', 'new': 'en'}}
+
+    def test_patch_with_only_the_resource_type_changes_nothing(self, app, user, registration):
+        log_count = registration.logs.count()
+        res = app.patch_json_api(
+            self.url(registration),
+            self.payload(registration, resource_type_general='Text'),
+            auth=user.auth,
+        )
+        assert res.status_code == 200
+        assert res.json['data']['attributes']['resource_type_general'] == 'StudyRegistration'
+        assert not GuidMetadataRecord.objects.filter(guid=registration.guids.first()).exists()
+        assert registration.logs.count() == log_count

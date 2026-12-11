@@ -173,21 +173,33 @@ class TestOsfGathering(TestCase):
             (self.projectfocus.iri, DCTERMS.type, _datacite_book_ref),
             (_datacite_book_ref, rdflib.RDFS.label, Literal('Book', lang='en')),
         })
-        # focus: registration
+        # focus: registration (users can't change its type)
         _datacite_studyregistration_ref = URIRef('https://schema.datacite.org/meta/kernel-4/#StudyRegistration')
         assert_triples(osf_gathering.gather_flexible_types(self.registrationfocus), {
             (self.registrationfocus.iri, DCTERMS.type, _datacite_studyregistration_ref),
             (_datacite_studyregistration_ref, rdflib.RDFS.label, Literal('StudyRegistration', lang='en')),
         })
-        self.registrationfocus.guid_metadata_record.resource_type_general = 'StudyRegistration'
+        self.registrationfocus.guid_metadata_record.resource_type_general = 'Book'
         assert_triples(osf_gathering.gather_flexible_types(self.registrationfocus), {
             (self.registrationfocus.iri, DCTERMS.type, _datacite_studyregistration_ref),
+            (_datacite_studyregistration_ref, rdflib.RDFS.label, Literal('StudyRegistration', lang='en')),
+        })
+        _datacite_dataset_ref = URIRef('https://schema.datacite.org/meta/kernel-4/#Dataset')
+        self.registrationfocus.dbmodel.provider = factories.RegistrationProviderFactory(_id='dataarchive')
+        assert_triples(osf_gathering.gather_flexible_types(self.registrationfocus), {
+            (self.registrationfocus.iri, DCTERMS.type, _datacite_dataset_ref),
+            (_datacite_dataset_ref, rdflib.RDFS.label, Literal('Dataset', lang='en')),
+        })
+        # focus: registration component
+        _regcomponentfocus = osf_gathering.OsfFocus(osfdb.Registration.objects.get(registered_from=self.component))
+        assert _regcomponentfocus.rdftype == OSF.RegistrationComponent
+        assert_triples(osf_gathering.gather_flexible_types(_regcomponentfocus), {
+            (_regcomponentfocus.iri, DCTERMS.type, _datacite_studyregistration_ref),
             (_datacite_studyregistration_ref, rdflib.RDFS.label, Literal('StudyRegistration', lang='en')),
         })
         # focus: file
         assert_triples(osf_gathering.gather_flexible_types(self.filefocus), set())
         self.filefocus.guid_metadata_record.resource_type_general = 'Dataset'
-        _datacite_dataset_ref = URIRef('https://schema.datacite.org/meta/kernel-4/#Dataset')
         assert_triples(osf_gathering.gather_flexible_types(self.filefocus), {
             (self.filefocus.iri, DCTERMS.type, _datacite_dataset_ref),
             (_datacite_dataset_ref, rdflib.RDFS.label, Literal('Dataset', lang='en')),

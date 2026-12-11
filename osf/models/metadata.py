@@ -59,7 +59,8 @@ class GuidMetadataRecordManager(models.Manager):
         to_record.title = from_record.title
         to_record.description = from_record.description
         to_record.language = from_record.language
-        to_record.resource_type_general = from_record.resource_type_general
+        if 'resource_type_general' in to_record.get_editable_fields():  # not on registrations
+            to_record.resource_type_general = from_record.resource_type_general
         to_record.funding_info = from_record.funding_info
         to_record.save()
 
@@ -106,6 +107,7 @@ class GuidMetadataRecord(ObjectIDMixin, BaseModel):
 
     def get_editable_fields(self):
         from .files import BaseFileNode
+        from .registrations import Registration
         editable_fields = {
             'language',
             'resource_type_general',
@@ -113,6 +115,8 @@ class GuidMetadataRecord(ObjectIDMixin, BaseModel):
         }
         if isinstance(self.guid.referent, BaseFileNode):
             editable_fields.update(('title', 'description'))
+        if isinstance(self.guid.referent, Registration):
+            editable_fields.remove('resource_type_general')  # see Registration.resource_type_general
         return editable_fields
 
     def update(self, new_values, auth):

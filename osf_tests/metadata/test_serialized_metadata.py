@@ -310,9 +310,6 @@ class TestSerializers(OsfTestCase):
             size=17,
             sha256='shashasha',
         )
-        osfdb.GuidMetadataRecord.objects.for_guid(self.registration._id).update({
-            'resource_type_general': 'StudyRegistration',
-        }, auth=self.user)
         self.enterContext(mock.patch(
             'osf.metrics.monthly_reports.MonthlyPublicItemUsageReport.from_last_month',
             return_value=[MonthlyPublicItemUsageReport(

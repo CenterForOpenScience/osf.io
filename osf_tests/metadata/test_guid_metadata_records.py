@@ -2,6 +2,7 @@ import pytest
 from django.core import exceptions as django_exceptions
 
 
+from framework.auth import Auth
 from osf.models import GuidMetadataRecord
 from osf_tests import factories
 from api_tests.utils import create_test_file
@@ -97,3 +98,12 @@ class TestGuidMetadataRecord:
                 metadata_record.save()  # note the absence of ValidationError
                 metadata_record.refresh_from_db()
                 assert metadata_record.funding_info == good_funding_info
+
+    def test_registration_resource_type_not_editable(self, user, registration):
+        metadata_record = GuidMetadataRecord.objects.for_guid(registration._id)
+        assert metadata_record.get_editable_fields() == {'language', 'funding_info'}
+        with pytest.raises(ValueError):
+            metadata_record.update({'resource_type_general': 'Text'}, auth=Auth(user))
+        metadata_record.update({'language': 'en'}, auth=Auth(user))
+        metadata_record.refresh_from_db()
+        assert (metadata_record.language, metadata_record.resource_type_general) == ('en', '')
