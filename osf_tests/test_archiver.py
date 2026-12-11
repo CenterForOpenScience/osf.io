@@ -61,9 +61,11 @@ def nested(*contexts):
         yield contexts
 
 def file_factory(name=None, sha256=None):
-    fname = name or fake.word()
+    file_id = id_factory()
+    # generate_metadata keys responses by file name, so two files must not share one
+    fname = name or f'{fake.word()}-{file_id}'
     return {
-        'path': '/' + id_factory(),
+        'path': '/' + file_id,
         'name': fname,
         'kind': 'file',
         'size': random.randint(4, 4000),

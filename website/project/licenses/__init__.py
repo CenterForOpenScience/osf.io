@@ -20,6 +20,15 @@ def validate_license_for_provider(provider, node_license):
         )
 
 
+def validate_license_for_registration_submission(draft):
+    node_license = draft.license.node_license if draft.license else None
+    if not node_license or node_license.license_id == NO_LICENSE_ID:
+        raise osf_exceptions.LicenseNotAcceptedError(
+            f'A license is required to submit a registration. Select a license accepted by {draft.provider.name}.',
+        )
+    validate_license_for_provider(draft.provider, node_license)
+
+
 def validate_license_for_collections(node, node_license):
     CollectionSubmission = apps.get_model('osf.CollectionSubmission')
     submissions = CollectionSubmission.objects.filter(
