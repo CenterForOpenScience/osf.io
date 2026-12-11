@@ -15,7 +15,7 @@ from api_tests.registrations.filters.test_filters import RegistrationListFilteri
 from api_tests.utils import create_test_file
 from framework.auth.core import Auth
 from osf import features
-from osf.models import RegistrationSchema, Registration
+from osf.models import NodeLicense, RegistrationSchema, Registration
 from osf_tests.factories import (
     EmbargoFactory,
     ProjectFactory,
@@ -611,6 +611,13 @@ class TestRegistrationSubjectFiltering(SubjectsFilterMixin):
         return f'/{API_BASE}registrations/'
 
 
+def add_accepted_license(draft_registration):
+    draft_registration.node_license = NodeLicenseRecordFactory(
+        node_license=NodeLicense.objects.get(name='CC0 1.0 Universal'),
+    )
+    draft_registration.save()
+
+
 class TestNodeRegistrationCreate(AbstractDraftRegistrationTestCase):
     """
     Tests for creating registration through old workflow -
@@ -647,6 +654,7 @@ class TestNodeRegistrationCreate(AbstractDraftRegistrationTestCase):
             }
         )
         draft_registration.subjects.add(SubjectFactory())
+        add_accepted_license(draft_registration)
         return draft_registration
 
     @pytest.fixture()
@@ -739,7 +747,9 @@ class TestNodeRegistrationCreate(AbstractDraftRegistrationTestCase):
         draft_registration.title = 'draft reg title'
         draft_registration.description = 'Life Moves Pretty fast'
         draft_registration.category = 'hypothesis'
-        node_license_rec = NodeLicenseRecordFactory()
+        node_license_rec = NodeLicenseRecordFactory(
+            node_license=NodeLicense.objects.get(name='CC0 1.0 Universal'),
+        )
         draft_registration.node_license = node_license_rec
         new_tag = TagFactory()
         draft_registration.tags.add(new_tag)
@@ -1399,6 +1409,7 @@ class TestNodeRegistrationCreate(AbstractDraftRegistrationTestCase):
             branched_from=project_public
         )
         prereg_draft_registration.subjects.add(SubjectFactory())
+        add_accepted_license(prereg_draft_registration)
 
         prereg_registration_responses['q11.uploader'] = []
 
@@ -1609,7 +1620,7 @@ class TestRegistrationCreate(TestNodeRegistrationCreate):
         assert draft_registration.has_permission(user, permissions.ADMIN) is True
         assert draft_registration.title == ''
         draft_registration.title = 'test user generated title required'
-        draft_registration.save()
+        add_accepted_license(draft_registration)
         res = app.post_json_api(url_registrations_ver, payload_ver, auth=user.auth)
         assert res.status_code == 201
 
@@ -1621,7 +1632,7 @@ class TestRegistrationCreate(TestNodeRegistrationCreate):
         payload_ver['data']['attributes']['draft_registration_id'] = draft_registration._id
         assert draft_registration.title == ''
         draft_registration.title = 'test user generated title required'
-        draft_registration.save()
+        add_accepted_license(draft_registration)
         res = app.post_json_api(url_registrations_ver, payload_ver, auth=user.auth)
         assert res.status_code == 201
 

@@ -4,6 +4,7 @@ import json
 from api.waffle.utils import flag_is_active
 from osf import features
 from website.archiver.utils import normalize_unicode_filenames
+from website.project.licenses import validate_license_for_registration_submission
 
 from packaging.version import Version
 from django.core.exceptions import ValidationError
@@ -842,6 +843,7 @@ class RegistrationCreateSerializer(RegistrationSerializer):
             )
 
         try:
+            validate_license_for_registration_submission(draft)
             registration = draft.register(auth, save=True, child_ids=children, manual_guid=manual_guid)
         except NodeStateError as err:
             raise exceptions.ValidationError(err)
