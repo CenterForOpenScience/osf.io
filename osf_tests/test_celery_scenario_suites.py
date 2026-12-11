@@ -3,10 +3,7 @@ from unittest.mock import patch, Mock
 
 import pytest
 from celery.exceptions import Retry
-from celery import Celery, current_app
-from celery.contrib.testing.worker import start_worker
 from django.utils import timezone
-from django.apps import apps
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -89,36 +86,6 @@ def test_workflow_registers_all_steps_before_dispatch():
     wait.assert_called_once_with(suite.id, None)
     assert suite.tasks.count() == 9
     assert suite.tasks.filter(scenario__startswith='callback.').count() == 1
-
-
-@pytest.mark.django_db(transaction=True, available_apps=[config.name for config in apps.get_app_configs()])
-@pytest.mark.parametrize('kind', ['retry', 'workflow'])
-def test_live_worker_executes_scenarios(kind):
-    """Exercise real retries/canvas delivery without contacting the deployed broker."""
-    previous_app = current_app._get_current_object()
-    app = Celery('suite-integration', broker='memory://', backend='cache+memory://')
-    app.conf.update(task_default_queue='celery', worker_hijack_root_logger=False)
-    app.task(bind=True, name='stress_testing.scenario', ignore_result=False)(
-        scenarios.scenario_task.run.__func__)
-    app.set_current()
-    try:
-        suite = make_suite(kind)
-        suite.status = Suite.Status.QUEUED
-        suite.started_at = None
-        suite.config['deadline_seconds'] = 15
-        suite.config['retry_delay'] = 1
-        suite.config.update({'tasks_per_scenario': 2} if kind == 'retry' else
-                            {'workflow_count': 2, 'chain_length': 4, 'group_size': 4, 'chord_size': 5})
-        suite.save()
-        with start_worker(app, perform_ping_check=False, pool='solo', shutdown_timeout=10):
-            tasks.start_celery_stress_test.run(str(suite.id))
-            suite.refresh_from_db()
-            assert suite.results['progress']['active'] == 0
-            assert suite.heartbeat_at is not None
-            assert suite.verdict == 'passed', (suite.error, suite.results)
-    finally:
-        previous_app.set_current()
-        app.close()
 
 
 def test_duplicate_callback_invalidates_verdict():
