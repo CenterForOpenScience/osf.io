@@ -45,6 +45,9 @@ class AddonType(enum.StrEnum):
     COMPUTING = enum.auto()
     LINK = enum.auto()
 
+USER_ACCOUNT_RELATIONSHIPS = tuple(f'authorized_{addon_type}_accounts' for addon_type in AddonType)
+RESOURCE_ADDON_RELATIONSHIPS = tuple(f'configured_{addon_type}_addons' for addon_type in AddonType)
+
 CITATION_ITEM_TYPE_ALIASES = {
     'COLLECTION': 'folder',
     'DOCUMENT': 'file',
@@ -294,6 +297,48 @@ def _make_gv_request(
         sentry.log_message(f"GV request failed with status code {response.status_code}")
         pass
     return response
+
+
+def user_has_addon_accounts(user) -> bool:
+    return _has_gv_connections(
+        list_endpoint=USER_LIST_ENDPOINT,
+        params={'filter[user_uri]': user.get_semantic_iri()},
+        relationships=USER_ACCOUNT_RELATIONSHIPS,
+        requesting_user=user,
+    )
+
+
+def resource_has_configured_addons(resource, requesting_user) -> bool:
+    return _has_gv_connections(
+        list_endpoint=RESOURCE_LIST_ENDPOINT,
+        params={'filter[resource_uri]': resource.get_semantic_iri()},
+        relationships=RESOURCE_ADDON_RELATIONSHIPS,
+        requesting_user=requesting_user,
+        requested_resource=resource,
+    )
+
+
+def _has_gv_connections(list_endpoint, params, relationships, requesting_user, requested_resource=None) -> bool:
+    def fetch(endpoint_url, params):
+        response = _make_gv_request(
+            endpoint_url=endpoint_url,
+            requesting_user=requesting_user,
+            requested_resource=requested_resource,
+            params=params,
+        )
+        if response is None or not response.ok:
+            raise GVException(f'GravyValet request failed: {endpoint_url}')
+        try:
+            return response.json()['data']
+        except (ValueError, KeyError):
+            raise GVException(f'Unexpected response from GravyValet: {endpoint_url}')
+
+    references = fetch(list_endpoint, params)
+    if not references:
+        return False
+    reference = references[0] if isinstance(references, list) else references
+    entry = JSONAPIResultEntry(reference, {})
+    return any(fetch(entry.get_related_link(name), {}) for name in relationships)
 
 
 def get_gv_citation_url_list_for_project(auth, project, request=None, pid=None) -> dict:

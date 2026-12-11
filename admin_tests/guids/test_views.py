@@ -1,6 +1,11 @@
+import contextlib
+from unittest import mock
+
 import pytest
+from django.contrib import messages
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import Http404
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
@@ -48,6 +53,7 @@ class TestGuidSearchView(AdminTestCase):
             GuidSearchView.as_view()(request)
 
 
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidDetailView(AdminTestCase):
     def test_unknown_guid_is_404(self):
         request = RequestFactory().get('/fake')
@@ -65,6 +71,7 @@ class TestGuidDetailView(AdminTestCase):
         assert response.context_data['referent_url'] == reverse('nodes:node', kwargs={'guid': node._id})
 
 
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidDetailViewReferents(AdminTestCase):
     def _get(self, guid):
         request = RequestFactory().get('/fake')
@@ -100,6 +107,7 @@ class TestGuidDetailViewReferents(AdminTestCase):
 
 
 @override_settings(GUID_REASSIGN_ENABLED=True)
+@pytest.mark.usefixtures('no_gv_addons')
 class TestGuidReassignView(AdminTestCase):
     def setUp(self):
         super().setUp()
@@ -166,6 +174,88 @@ class TestGuidReassignView(AdminTestCase):
         assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
 
 
+def _post_reassign(guid):
+    request = RequestFactory().post('/fake', {'justification': 'because'})
+    patch_messages(request)
+    request.user = user_in_group('remove_guid')
+    response = GuidReassignView.as_view()(request, guid=guid)
+    return response, [(message.level, str(message)) for message in request._messages]
+
+
+@pytest.mark.usefixtures('no_gv_addons')
+@override_settings(GUID_REASSIGN_ENABLED=True)
+class TestGuidReassignUnexpectedError(AdminTestCase):
+    def test_admin_is_told_that_nothing_changed(self):
+        node = NodeFactory()
+        guid = node._id
+        with mock.patch('osf.utils.guid_reference_rewrite.rewrite_stored_references', side_effect=RuntimeError):
+            response, notices = _post_reassign(guid)
+
+        assert response.url == reverse('guids:detail', kwargs={'guid': guid})
+        assert len(notices) == 1
+        level, text = notices[0]
+        assert level == messages.ERROR
+        assert 'Nothing was changed' in text
+        assert Guid.objects.filter(_id=guid).exists()
+        assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+    def test_admin_is_told_when_a_step_after_commit_fails(self):
+        node = NodeFactory()
+        old_id = node._id
+        real_atomic = transaction.atomic
+
+        @contextlib.contextmanager
+        def atomic_with_failing_on_commit():
+            with real_atomic():
+                yield
+            raise RuntimeError('on_commit callback failed')
+
+        with mock.patch('admin.guids.views.transaction', mock.Mock(atomic=atomic_with_failing_on_commit)):
+            response, notices = _post_reassign(old_id)
+
+        new_id = type(node).objects.get(pk=node.pk)._id
+        assert new_id != old_id
+        assert response.url == reverse('guids:detail', kwargs={'guid': new_id})
+        assert [level for level, _ in notices] == [messages.WARNING]
+        assert 'follow-up step failed' in notices[0][1]
+        assert AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+    def test_view_is_not_wrapped_in_the_request_transaction(self):
+        assert 'default' in GuidReassignView.as_view()._non_atomic_requests
+
+
+@override_settings(GUID_REASSIGN_ENABLED=True)
+class TestGuidWithAddons(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.node = NodeFactory()
+        patcher = mock.patch(
+            'osf.external.gravy_valet.request_helpers.resource_has_configured_addons', return_value=True,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_detail_page_shows_blocker(self):
+        request = RequestFactory().get('/fake')
+        request.user = user_in_group('remove_guid')
+
+        response = GuidDetailView.as_view()(request, guid=self.node._id)
+
+        assert response.context_data['can_reassign'] is False
+        assert 'connected addons' in response.context_data['reassign_blocker']
+
+    def test_reassign_is_refused(self):
+        request = RequestFactory().post('/fake', {'justification': 'because'})
+        patch_messages(request)
+        request.user = user_in_group('remove_guid')
+
+        response = GuidReassignView.as_view()(request, guid=self.node._id)
+
+        assert response.status_code == 302
+        assert Guid.objects.filter(_id=self.node._id).exists()
+        assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+
 class TestRemoveGuidGroup(AdminTestCase):
     def test_group_is_separate_from_osf_admin(self):
         update_admin_permissions()
@@ -174,3 +264,31 @@ class TestRemoveGuidGroup(AdminTestCase):
         admin_codenames = set(Group.objects.get(name='osf_admin').permissions.values_list('codename', flat=True))
         assert 'remove_guid' not in admin_codenames
         assert 'view_guid' not in admin_codenames
+
+
+@override_settings(GUID_REASSIGN_ENABLED=False)
+@pytest.mark.usefixtures('no_gv_addons')
+class TestGuidReassignDisabled(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.node = NodeFactory()
+
+    def test_reassign_is_refused_and_nothing_changes(self):
+        url = reverse('guids:reassign', kwargs={'guid': self.node._id})
+        request = RequestFactory().post(url, {'justification': 'because'})
+        patch_messages(request)
+        request.user = user_in_group('remove_guid')
+
+        response = GuidReassignView.as_view()(request, guid=self.node._id)
+
+        assert response.status_code == 302
+        assert Guid.objects.filter(_id=self.node._id).exists()
+        assert not AdminLogEntry.objects.filter(action_flag=REMOVE_GUID).exists()
+
+    def test_detail_page_reports_reassign_as_disabled(self):
+        request = RequestFactory().get(reverse('guids:detail', kwargs={'guid': self.node._id}))
+        request.user = user_in_group('remove_guid')
+
+        response = GuidDetailView.as_view()(request, guid=self.node._id)
+
+        assert response.context_data['reassign_enabled'] is False
