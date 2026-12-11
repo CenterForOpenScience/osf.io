@@ -139,7 +139,7 @@ def evaluate(suite):
     return {'checks': checks, 'duration_seconds': duration}, bool(checks) and all(check['passed'] for check in checks)
 
 
-@shared_task(name='stress_testing.sync_overdue_suites')
+@shared_task(name='stress_testing.sync_overdue_suites', ignore_result=False)
 def sync_overdue_suites():
     """Finalize overdue active suites and fail their remaining nonterminal tasks."""
     from .control import finalize

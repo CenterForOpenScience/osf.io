@@ -43,7 +43,7 @@ def send_report(restarted, stuck, dry_run=False):
     logger.info(f'Emailed the stuck registration report to {config.emails}')
 
 
-@celery_app.task(name='osf.management.commands.restart_stuck_registrations')
+@celery_app.task(name='osf.management.commands.restart_stuck_registrations', ignore_result=False)
 def restart_stuck_registrations(dry_run=False):
     """
     These registrations have ArchiveJobs stuck in initial state after the archivation.

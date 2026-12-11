@@ -513,7 +513,7 @@ def archive_success(self, dst_pk, job_pk):
     dst.update_search()
 
 
-@celery_app.task(bind=True)
+@celery_app.task(bind=True, ignore_result=False)
 def force_archive(self, registration_id, permissible_addons, allow_unconfigured=False, skip_collisions=False, delete_collisions=False):
     from osf.management.commands.force_archive import archive, verify
 

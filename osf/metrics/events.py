@@ -27,7 +27,7 @@ __all__ = (
 )
 
 
-@celery_app.task()
+@celery_app.task(ignore_result=False)
 def delete_expired_djelme_indexes():
     call_command('djelme_indexes', '--delete-expired', '--really-really')
 

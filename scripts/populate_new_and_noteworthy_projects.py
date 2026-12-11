@@ -122,7 +122,7 @@ def main(dry_run=True):
         raise RuntimeError('Dry run -- transaction rolled back.')
 
 
-@celery_app.task(name='scripts.populate_new_and_noteworthy_projects')
+@celery_app.task(name='scripts.populate_new_and_noteworthy_projects', ignore_result=False)
 def run_main(dry_run=True):
     if not dry_run:
         script_utils.add_file_logger(logger, __file__)

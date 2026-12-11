@@ -14,7 +14,7 @@ logger = get_task_logger(__name__)
 
 
 
-@celery_app.task(name='scripts.remove_after_use.merge_notification_subscription_provider_ct')
+@celery_app.task(name='scripts.remove_after_use.merge_notification_subscription_provider_ct', ignore_result=False)
 def merge_notification_subscription_provider_ct():
 
     abstract_provider_ct = ContentType.objects.get_by_natural_key('osf', 'abstractprovider')

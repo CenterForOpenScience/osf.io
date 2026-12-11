@@ -9,7 +9,7 @@ from osf.models.notification_type import NotificationTypeEnum
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(name='api.users.tasks.merge_users')
+@celery_app.task(name='api.users.tasks.merge_users', ignore_result=False)
 def merge_users(merger_guid: str, mergee_guid: str, initiator_guid: str | None = None):
     """
     Background task to merge one user into another.
@@ -61,7 +61,7 @@ def _notify_merge_failed(initiator_guid: str | None, merger_guid: str, mergee_gu
         sentry.log_exception(exc)
 
 
-@celery_app.task(bind=True, name='api.users.tasks.confirm_user_ham')
+@celery_app.task(bind=True, name='api.users.tasks.confirm_user_ham', ignore_result=False)
 def confirm_user_ham(self, user_guid: str, initiator_guid: str | None = None):
     initiator_user = OSFUser.load(initiator_guid) if initiator_guid else None
     failed_ham = []

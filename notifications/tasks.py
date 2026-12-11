@@ -300,7 +300,7 @@ def send_moderator_email_task(self, user_id, notification_ids, provider_content_
         email_task.save()
         raise self.retry(exc=e)
 
-@celery_app.task(name='notifications.tasks.send_users_digest_email')
+@celery_app.task(name='notifications.tasks.send_users_digest_email', ignore_result=False)
 def send_users_digest_email(dry_run=False):
     today = date.today()
 
@@ -320,7 +320,7 @@ def send_users_digest_email(dry_run=False):
                 notifications_qs.update(scheduled=timezone.now())
                 send_user_email_task.delay(user_id, notification_ids)
 
-@celery_app.task(name='notifications.tasks.send_moderators_digest_email')
+@celery_app.task(name='notifications.tasks.send_moderators_digest_email', ignore_result=False)
 def send_moderators_digest_email(dry_run=False):
     today = date.today()
 
@@ -480,7 +480,7 @@ def send_moderators_instant_digest_email(self, dry_run=False, **kwargs):
         if not dry_run:
             send_moderator_email_task.delay(user_id, notification_ids, provider_content_type_id, provider_id)
 
-@celery_app.task(bind=True, name='notifications.tasks.send_no_addon_email')
+@celery_app.task(bind=True, name='notifications.tasks.send_no_addon_email', ignore_result=False)
 def send_no_addon_email(self, dry_run=False, **kwargs):
     """Send NO_ADDON emails.
     :return:
@@ -503,7 +503,7 @@ def send_no_addon_email(self, dry_run=False, **kwargs):
                 notification.mark_sent()
 
 
-@celery_app.task(bind=True, name='notifications.tasks.notifications_cleanup_task')
+@celery_app.task(bind=True, name='notifications.tasks.notifications_cleanup_task', ignore_result=False)
 def notifications_cleanup_task(self, dry_run=False, **kwargs):
     """Entry point for notifications and email tasks cleanup task."""
     cutoff_date = timezone.now() - settings.NOTIFICATIONS_CLEANUP_AGE
@@ -547,6 +547,7 @@ def delete_batch(
 
 
 @celery_app.task(
+    ignore_result=False,
     bind=True,
     name='notifications.tasks.delete_notification_campaign_recipients',
 )
