@@ -246,3 +246,25 @@ class TestGenerateSitemap:
 
         # Verify the spammed registration's overview page does not make it into the XML
         assert urljoin(settings.DOMAIN, registration_spammed.url + 'overview') not in urls
+
+    def test_redirected_project_link_not_included(self, user_admin_project_public, create_tmp_directory):
+        project = ProjectFactory(creator=user_admin_project_public, is_public=True)
+        guid = project.guids.first()
+        guid.redirect_url = 'https://example.com/moved'
+        guid.save()
+
+        with mock.patch('website.settings.STATIC_FOLDER', create_tmp_directory):
+            urls = get_all_sitemap_urls()
+
+        assert urljoin(settings.DOMAIN, project.url + 'overview') not in urls
+
+    def test_redirected_preprint_link_not_included(self, preprint_osf, provider_osf, create_tmp_directory):
+        base_guid = preprint_osf.versioned_guids.first().guid
+        base_guid.redirect_url = 'https://example.com/moved'
+        base_guid.save()
+
+        with mock.patch('website.settings.STATIC_FOLDER', create_tmp_directory):
+            urls = get_all_sitemap_urls()
+
+        redirected_url = urljoin(settings.DOMAIN, f'/preprints/{provider_osf._id}/{preprint_osf._id}')
+        assert redirected_url not in urls
