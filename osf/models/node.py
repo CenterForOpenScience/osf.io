@@ -1226,29 +1226,26 @@ class AbstractNode(DirtyFieldsMixin, TypedModel, AddonModelMixin, IdentifierMixi
                     self.request_embargo_termination(auth.user)
                     return False
 
-                if not self.get_identifier_value('doi'):
+                if self.should_request_identifiers and not self.get_identifier_value('doi'):
                     try:
-                        doi = self.request_identifier('doi')['doi']
-                        self.set_identifier_value('doi', doi)
+                        doi = (self.request_identifier('doi') or {}).get('doi')
+                        if not doi:
+                            raise ValueError('DOI creation returned no DOI')
                     except Exception as e:
                         from osf.models.admin_log_entry import update_admin_log, DOI_CREATION_FAILED
                         logger.exception(
-                            f'Failed to create DOI for registration {self._id} during set_privacy. '
-                            f'Registration cannot be made public without a DOI.'
+                            'Failed to create DOI for registration %s during set_privacy.', self._id
                         )
                         if auth and auth.user:
                             update_admin_log(
                                 user_id=auth.user.id,
                                 object_id=self._id,
                                 object_repr=f'Registration {self.title}',
-                                message=f'DOI creation failed during make public: {str(e)}. DataCite may be unavailable.',
+                                message=f'DOI creation failed during make public: {e}',
                                 action_flag=DOI_CREATION_FAILED
                             )
-                        raise NodeStateError(
-                            f'Unable to make registration {self._id} public: DOI creation failed. '
-                            'This may be due to a temporary DataCite service outage. '
-                            'Please try again later or contact support if the issue persists.'
-                        )
+                    else:
+                        self.set_identifier_value('doi', doi)
             self.is_public = True
         elif permissions == 'private' and self.is_public:
             if self.is_registration and not self.is_pending_embargo and not force:
