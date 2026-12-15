@@ -2,6 +2,21 @@
 
 We follow the CalVer (https://calver.org/) versioning scheme: YY.MINOR.MICRO.
 
+26.28.3 (2026-12-15)
+=====================
+
+- Fix confirmation workflow
+
+26.28.2 (2026-12-04)
+====================
+
+- Fix registration contributors list permissions for embargoed registrations
+
+26.28.1 (2026-12-02)
+====================
+
+- Remove unnecessary sentry logs for preprint versioned guid
+
 26.28.0 (2026-12-01)
 ====================
 
