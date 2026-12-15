@@ -187,6 +187,7 @@ class Sitemap:
         objs = (AbstractNode.objects
             .filter(is_public=True, is_deleted=False, retraction_id__isnull=True)
             .exclude(type__in=['osf.collection'], spam_status__in=[SpamStatus.SPAM, SpamStatus.FLAGGED])
+            .exclude(guids__redirect_url__isnull=False)
             .values('guids___id', 'modified'))
         progress.start(objs.count(), 'NODE: ')
         for obj in objs:
@@ -200,7 +201,9 @@ class Sitemap:
             progress.increment()
         progress.stop()
         objs = Preprint.objects.filter(
-            date_published__isnull=False).exclude(spam_status__in=[SpamStatus.SPAM, SpamStatus.FLAGGED]).annotate(
+            date_published__isnull=False).exclude(spam_status__in=[SpamStatus.SPAM, SpamStatus.FLAGGED]).exclude(
+            versioned_guids__guid__redirect_url__isnull=False
+        ).annotate(
             most_recent_non_withdrawn=Subquery(
                 Preprint.objects.filter(
                     guids=OuterRef('guids')
