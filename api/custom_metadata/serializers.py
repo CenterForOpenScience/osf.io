@@ -3,6 +3,7 @@ import rest_framework.serializers as ser
 
 from framework.auth.core import Auth
 from osf.metadata.definitions.datacite import DATACITE_RESOURCE_TYPES_GENERAL
+from osf.models import Registration
 from api.base.serializers import (
     IDField,
     JSONAPISerializer,
@@ -28,6 +29,14 @@ class AlwaysRequiredCharField(ser.CharField):
         if data is empty:
             self.fail('required')
         return super().validate_empty_values(data)
+
+
+class ResourceTypeGeneralField(ser.ChoiceField):
+    def get_attribute(self, guid_metadata_record):
+        referent = guid_metadata_record.guid.referent
+        if isinstance(referent, Registration):
+            return referent.resource_type_general  # users can't change it
+        return super().get_attribute(guid_metadata_record)
 
 
 class FundingInfoSerializer(ser.Serializer):
@@ -81,7 +90,7 @@ class CustomItemMetadataSerializer(JSONAPISerializer):
         allow_blank=True,
         max_length=REASONABLE_MAX_LENGTH,
     )
-    resource_type_general = ser.ChoiceField(
+    resource_type_general = ResourceTypeGeneralField(
         required=False,
         allow_blank=True,
         choices=sorted(DATACITE_RESOURCE_TYPES_GENERAL),
@@ -99,8 +108,12 @@ class CustomItemMetadataSerializer(JSONAPISerializer):
         type_ = 'custom-item-metadata-records'
 
     def update(self, guid_metadata_record, validated_data):
-        user = self.context['request'].user
-        guid_metadata_record.update(validated_data, Auth(user))
+        if isinstance(guid_metadata_record.guid.referent, Registration):
+            # ignored like a read-only field, since clients still send it
+            validated_data.pop('resource_type_general', None)
+        if validated_data:
+            user = self.context['request'].user
+            guid_metadata_record.update(validated_data, Auth(user))
         return guid_metadata_record
 
     def get_absolute_url(self, obj):
