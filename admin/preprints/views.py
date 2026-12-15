@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, ProtectedError
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpResponse, JsonResponse
 from django.contrib import messages
@@ -494,6 +494,13 @@ class PreprintHardDeleteView(PreprintMixin, View):
 
             messages.success(request, f'Successfully deleted draft version {version_number}. Previous versions preserved.')
             return redirect('preprints:search')
+        except ProtectedError:
+            messages.error(
+                request,
+                'Failed to hard delete draft preprint: its guid has a redirect url. '
+                'Clear the redirect url first (Guids admin) and try again.'
+            )
+            return redirect(self.get_success_url())
         except Exception as exc:
             messages.error(request, f'Failed to hard delete draft preprint: {str(exc)}')
             return redirect(self.get_success_url())

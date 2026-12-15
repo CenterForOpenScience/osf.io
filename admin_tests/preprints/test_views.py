@@ -441,6 +441,26 @@ class TestPreprintHardDeleteView(AdminTestCase):
 
         assert not Preprint.objects.filter(id=self.preprint.id).exists()
 
+    def test_hard_delete_blocked_when_guid_has_redirect_url(self):
+        self.preprint.machine_state = DefaultStates.INITIAL.value
+        self.preprint.save()
+        guid = self.preprint.get_guid()
+        guid.redirect_url = 'https://example.com/new-home'
+        guid.save()
+
+        request = RequestFactory().post('/fake_path')
+        request.user = self.user
+        patch_messages(request)
+
+        view = setup_log_view(self.plain_view(), request, guid=self.preprint._id)
+        view.post(request)
+
+        assert Preprint.objects.filter(id=self.preprint.id).exists()
+        guid.refresh_from_db()
+        assert guid.redirect_url == 'https://example.com/new-home'
+        assert guid.versions.filter(object_id=self.preprint.id).exists()
+        assert any('redirect url' in str(m) for m in request._messages._queued_messages)
+
     def test_hard_delete_non_initial_state_fails(self):
         self.preprint.machine_state = DefaultStates.PENDING.value
         self.preprint.save()
