@@ -70,6 +70,28 @@ def guid_reassign_blocker(referent):
         return f'Guids of {type(referent).__name__} objects cannot be reassigned.'
     if isinstance(referent, IdentifierMixin) and referent.all_identifiers().filter(category='doi').exists():
         return 'This guid cannot be reassigned because the object has a DOI.'
+    if isinstance(referent, AbstractNode) and any(registration.archiving for registration in referent.registrations.all()):
+        return 'This guid cannot be reassigned while a registration of the project is still being archived.'
+    return _addon_reassign_blocker(referent)
+
+
+def _addon_reassign_blocker(referent):
+    from osf.external.gravy_valet import request_helpers as gv_requests
+    from osf.external.gravy_valet.exceptions import GVException
+    from osf.models import AbstractNode, OSFUser
+    from osf.utils.permissions import ADMIN
+
+    try:
+        if isinstance(referent, OSFUser):
+            if gv_requests.user_has_addon_accounts(referent):
+                return 'This guid cannot be reassigned because the user has connected addon accounts.'
+        elif isinstance(referent, AbstractNode):
+            admin = OSFUser.objects.filter(groups__name=referent.format_group(ADMIN), is_active=True).first()
+            if gv_requests.resource_has_configured_addons(referent, requesting_user=admin):
+                return 'This guid cannot be reassigned because the project has connected addons.'
+    except GVException:
+        logger.exception(f'Could not check addons before reassigning a guid: referent_pk={referent.pk}')
+        return 'This guid cannot be reassigned because GravyValet could not be reached to verify its addons.'
     return None
 
 
@@ -78,14 +100,25 @@ def reassign_guid(guid):
 
     The ``Guid`` row is repointed (not deleted) so rows that reference it, such as collection
     submissions and metadata records, are kept. Preprints and registrations are not supported,
-    since they have DOIs. After commit the object is reindexed under its new guid and the
-    SHARE records stored under the old guid are deleted.
+    since they have DOIs. Users and nodes with addons in GravyValet, and nodes with a registration that is
+    still archiving, are refused too (see ``guid_reassign_blocker``).
+
+    Guid references in log params are rewritten (see ``osf.utils.guid_log_rewrite``): the logs of a node and
+    its relatives in this transaction, everything else in a Celery sweep after commit. Other stored references
+    (sanction approvals, registration file responses, ...) are rewritten in this transaction (see
+    ``osf.utils.guid_reference_rewrite``). After commit the object is also reindexed under its new guid, the
+    SHARE records stored under the old guid are deleted, and a user is logged out.
+
+    Not rewritten: links typed into free text (wikis, descriptions) and links already sent by email.
 
     :param guid: ``Guid`` instance or guid string
     :return: ``(old_id, new_id, referent)``
     """
     from osf.models import AbstractNode, OSFUser
     from api.share.utils import update_share_after_guid_reassign
+    from framework.sessions.utils import remove_sessions_for_user
+    from osf.utils.guid_reference_rewrite import rewrite_stored_references
+    from osf.utils.guid_log_rewrite import rewrite_log_references_in_transaction
     from website.search import search
 
     guid_str = guid._id if isinstance(guid, Guid) else guid
@@ -106,6 +139,11 @@ def reassign_guid(guid):
 
         referent.__dict__.pop('_id', None)
         getattr(referent, '_prefetched_objects_cache', {}).pop('guids', None)
+
+        if isinstance(referent, OSFUser):
+            transaction.on_commit(lambda: remove_sessions_for_user(referent))
+        rewrite_log_references_in_transaction(referent, old_id, new_id)
+        rewrite_stored_references(referent, old_id, new_id)
 
         if isinstance(referent, AbstractNode):
             transaction.on_commit(lambda: search.update_node(referent))
