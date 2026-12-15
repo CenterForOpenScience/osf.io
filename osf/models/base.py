@@ -379,7 +379,10 @@ class Guid(BaseModel):
         index_together = (
             ('content_type', 'object_id', 'created'),
         )
-        permissions = [('remove_guid', 'Can remove and reassign guids')]
+        permissions = [
+            ('remove_guid', 'Can remove and reassign guids'),
+            ('change_guid_redirect', 'Can change the redirect link of guids'),
+        ]
 
 
 class GuidVersionsThrough(BaseModel):

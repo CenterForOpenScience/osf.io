@@ -24,6 +24,7 @@ class NotificationTypeEnum(str, Enum):
 
     DESK_ARCHIVE_REGISTRATION_STUCK = 'desk_archive_registration_stuck'
     DESK_ARCHIVE_RESTART_REPORT = 'desk_archive_restart_report'
+    DESK_GUID_REDIRECT_UPDATE_REPORT = 'desk_guid_redirect_update_report'
     DESK_REQUEST_EXPORT = 'desk_request_export'
     DESK_REQUEST_DEACTIVATION = 'desk_request_deactivation'
     DESK_REGISTRATION_BULK_UPLOAD_PRODUCT_OWNER = 'desk_registration_bulk_upload_product_owner'

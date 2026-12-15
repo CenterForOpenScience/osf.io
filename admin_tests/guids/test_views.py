@@ -200,13 +200,13 @@ class TestGuidRedirectUrlView(AdminTestCase):
             self._post(user_in_group('osf_admin'), {'redirect_url': 'https://example.com/', 'justification': 'x'})
 
     def test_justification_required_when_changing(self):
-        self._post(user_in_group('remove_guid'), {'redirect_url': 'https://example.com/', 'justification': '  '})
+        self._post(user_in_group('change_guid_redirect'), {'redirect_url': 'https://example.com/', 'justification': '  '})
         self.guid.refresh_from_db()
         assert self.guid.redirect_url is None
         assert not AdminLogEntry.objects.filter(action_flag=UPDATE_GUID_REDIRECT_URL).exists()
 
     def test_update_with_justification_is_logged(self):
-        self._post(user_in_group('remove_guid'), {'redirect_url': 'https://example.com/', 'justification': 'moved'})
+        self._post(user_in_group('change_guid_redirect'), {'redirect_url': 'https://example.com/', 'justification': 'moved'})
         self.guid.refresh_from_db()
         assert self.guid.redirect_url == 'https://example.com/'
         entry = AdminLogEntry.objects.get(action_flag=UPDATE_GUID_REDIRECT_URL)
@@ -214,7 +214,7 @@ class TestGuidRedirectUrlView(AdminTestCase):
 
     def test_clear_redirect_url(self):
         Guid.objects.filter(pk=self.guid.pk).update(redirect_url='https://example.com/')
-        self._post(user_in_group('remove_guid'), {'redirect_url': '', 'justification': 'cleanup'})
+        self._post(user_in_group('change_guid_redirect'), {'redirect_url': '', 'justification': 'cleanup'})
         self.guid.refresh_from_db()
         assert self.guid.redirect_url is None
 
@@ -223,14 +223,14 @@ class TestGuidRedirectUrlView(AdminTestCase):
         guid = Guid.objects.get(_id=user._id)
         request = RequestFactory().post('/fake', {'redirect_url': 'https://example.com/', 'justification': 'x'})
         patch_messages(request)
-        request.user = user_in_group('remove_guid')
+        request.user = user_in_group('change_guid_redirect')
         GuidRedirectUrlView.as_view()(request, guid=user._id)
         guid.refresh_from_db()
         assert guid.redirect_url is None
         assert not AdminLogEntry.objects.filter(action_flag=UPDATE_GUID_REDIRECT_URL).exists()
 
     def test_invalid_url_rejected(self):
-        self._post(user_in_group('remove_guid'), {'redirect_url': 'not a url', 'justification': 'x'})
+        self._post(user_in_group('change_guid_redirect'), {'redirect_url': 'not a url', 'justification': 'x'})
         self.guid.refresh_from_db()
         assert self.guid.redirect_url is None
 
