@@ -138,6 +138,36 @@ class RequestHasPigeonToken(permissions.BasePermission):
         raise exceptions.NotFound()
 
 
+class Public(permissions.BasePermission):
+    """Marker permission: the view is intentionally open and enforces no access rules of its own.
+
+    Always allows access. Its presence lets the API permission audit distinguish views that are
+    public by design from views that simply forgot to declare a permission class.
+    """
+
+    def has_permission(self, request, view):
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        return True
+
+
+class Special(permissions.BasePermission):
+    """Marker permission: the view enforces bespoke access rules (webhook signatures, emailed
+    confirmation tokens, etc.) inside the view itself rather than via a shared permission class.
+
+    Always allows access, so it never blocks the view. Every view marked ``Special`` must have
+    dedicated tests covering its conditions. Deliberately NOT a subclass of ``Public`` so the
+    audit can tell the two apart.
+    """
+
+    def has_permission(self, request, view):
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        return True
+
+
 class OwnerOnly(permissions.BasePermission):
     """User must be logged in and be the owner of the instance"""
 

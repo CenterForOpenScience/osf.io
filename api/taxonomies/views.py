@@ -10,6 +10,7 @@ from api.taxonomies.serializers import TaxonomySerializer
 from api.taxonomies.utils import optimize_subject_query
 from osf.models import Subject
 from framework.auth.oauth_scopes import CoreScopes
+from api.base.permissions import Public
 
 
 class TaxonomyList(DeprecatedView, JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
@@ -18,6 +19,7 @@ class TaxonomyList(DeprecatedView, JSONAPIBaseView, generics.ListAPIView, ListFi
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -59,6 +61,7 @@ class TaxonomyDetail(JSONAPIBaseView, generics.RetrieveAPIView):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
