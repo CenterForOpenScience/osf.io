@@ -153,6 +153,13 @@ SESSION_COOKIE_SECURE = SECURE_MODE
 SESSION_COOKIE_SAMESITE = 'None'
 SESSION_COOKIE_HTTPONLY = True
 
+# Short-lived signed cookie the front end gets when it loads (/_/download_cookie/), so that
+# downloads started from the site carry it. It is set on OSF_COOKIE_DOMAIN, so like COOKIE_NAME
+# the name has to differ between environments that share a parent domain.
+DOWNLOAD_COOKIE_NAME = 'osf_download'
+DOWNLOAD_COOKIE_MAX_AGE = 60 * 60  # 1 hour in seconds
+DOWNLOAD_COOKIE_SAMESITE = 'Lax'
+
 # local path to private key and cert for local development using https, overwrite in local.py
 OSF_SERVER_KEY = None
 OSF_SERVER_CERT = None
