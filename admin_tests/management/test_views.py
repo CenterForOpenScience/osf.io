@@ -75,3 +75,25 @@ class TestStuckRegistrationReport:
         })
         assert 'try again' in messages[0]
         assert StuckRegistrationReportConfig.load().cadence == Cadence.DAILY
+
+
+@pytest.mark.urls('admin.base.urls')
+class TestGenerateAPIPermissionsReport:
+
+    def test_returns_csv_report(self):
+        request = RequestFactory().post('/fake_path')
+        request.user = management_user()
+        response = views.GenerateAPIPermissionsReport.as_view()(request)
+        assert response.status_code == 200
+        assert response['Content-Type'] == 'text/csv'
+        assert 'api_permissions_report.csv' in response['Content-Disposition']
+        content = response.content.decode()
+        assert content.startswith('view,url_patterns,approved_permission_classes,status')
+        assert 'api.nodes.views.NodeList' in content
+
+    def test_requires_management_permission(self):
+        from django.core.exceptions import PermissionDenied
+        request = RequestFactory().post('/fake_path')
+        request.user = AuthUserFactory()
+        with pytest.raises(PermissionDenied):
+            views.GenerateAPIPermissionsReport.as_view()(request)
