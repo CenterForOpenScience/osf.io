@@ -10,6 +10,7 @@ from osf.models import Preprint, NotificationTypeEnum
 from osf.models.base import Guid
 from website import settings
 from website.preprints.tasks import mint_doi_on_crossref_fail
+from api.base.permissions import Special
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class ParseCrossRefConfirmation(APIView):
 
     permission_classes = (
         RequestComesFromMailgun,
+        Special,
     )
 
     @csrf_exempt

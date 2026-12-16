@@ -8,6 +8,7 @@ from framework.auth.oauth_scopes import CoreScopes
 from rest_framework import permissions as drf_permissions
 from rest_framework import generics
 from osf.models.citation import CitationStyle
+from api.base.permissions import Public
 
 
 class CitationStyleList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
@@ -16,6 +17,7 @@ class CitationStyleList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -40,6 +42,7 @@ class CitationStyleDetail(JSONAPIBaseView, generics.RetrieveAPIView):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]

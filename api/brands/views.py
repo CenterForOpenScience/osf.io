@@ -8,6 +8,7 @@ from osf.models import Brand
 from api.base import permissions as base_permissions
 from api.base.views import JSONAPIBaseView
 from api.brands.serializers import BrandSerializer
+from api.base.permissions import Public
 
 
 class BrandMixin:
@@ -39,6 +40,7 @@ class BrandList(JSONAPIBaseView, generics.ListAPIView, BrandMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -62,6 +64,7 @@ class BrandDetail(JSONAPIBaseView, generics.RetrieveAPIView, BrandMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     serializer_class = BrandSerializer
