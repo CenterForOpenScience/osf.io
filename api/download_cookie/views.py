@@ -15,6 +15,7 @@ class DownloadCookie(JSONAPIBaseView):
 
     The front end calls this when it loads and again once the cookie runs out; the browser then
     sends the cookie with every download. ``meta.expires_in`` is how many seconds it lasts.
+    Logged-in visitors get the same response without the cookie.
     """
     permission_classes = (
         base_permissions.TokenHasScope,
@@ -31,7 +32,9 @@ class DownloadCookie(JSONAPIBaseView):
 
     def get(self, request, *args, **kwargs):
         response = Response({'meta': {'expires_in': settings.DOWNLOAD_COOKIE_MAX_AGE}})
-        set_download_cookie(response)
+        # Only downloads without auth get checked for the cookie
+        if not request.user.is_authenticated:
+            set_download_cookie(response)
         # A response that sets a cookie must never come out of a cache
         add_never_cache_headers(response)
         return response

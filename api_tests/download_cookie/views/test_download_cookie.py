@@ -33,10 +33,11 @@ class TestDownloadCookie:
         assert cookie['httponly']
         assert cookie['samesite'] == settings.DOWNLOAD_COOKIE_SAMESITE
 
-    def test_logged_in_user_gets_cookie_too(self, app, url):
+    def test_logged_in_user_gets_no_cookie(self, app, url):
         res = app.get(url, auth=AuthUserFactory().auth)
         assert res.status_code == 200
-        assert is_valid_download_cookie(get_download_cookie(res).value)
+        assert res.json['meta']['expires_in'] == settings.DOWNLOAD_COOKIE_MAX_AGE
+        assert get_download_cookie(res) is None
 
     def test_every_request_gets_a_new_cookie(self, app, url):
         first = get_download_cookie(app.get(url)).value

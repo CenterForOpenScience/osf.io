@@ -32,6 +32,11 @@ class TestDownloadCookieValue:
             value = make_download_cookie_value()
         assert not is_valid_download_cookie(value)
 
+    def test_value_signed_with_another_salt_is_invalid(self):
+        with mock.patch.object(settings, 'DOWNLOAD_COOKIE_SALT', 'some-other-salt'):
+            value = make_download_cookie_value()
+        assert not is_valid_download_cookie(value)
+
     def test_other_values_signed_with_secret_key_are_invalid(self):
         # e.g. the osf session cookie, which is signed with SECRET_KEY and no salt
         session_cookie = itsdangerous.Signer(settings.SECRET_KEY).sign('session-key').decode()

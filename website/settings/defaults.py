@@ -159,6 +159,9 @@ SESSION_COOKIE_HTTPONLY = True
 DOWNLOAD_COOKIE_NAME = 'osf_download'
 DOWNLOAD_COOKIE_MAX_AGE = 60 * 60  # 1 hour in seconds
 DOWNLOAD_COOKIE_SAMESITE = 'Lax'
+# Keeps its signatures apart from everything else SECRET_KEY signs. Each environment can set its
+# own, and changing it invalidates every download cookie at once.
+DOWNLOAD_COOKIE_SALT = 'osf.download_cookie'
 
 # local path to private key and cert for local development using https, overwrite in local.py
 OSF_SERVER_KEY = None

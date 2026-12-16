@@ -11,12 +11,10 @@ import itsdangerous
 
 from website import settings
 
-# Keeps these signatures from passing anywhere else SECRET_KEY signs things, and the reverse
-SALT = 'osf.download_cookie'
-
 
 def _signer():
-    return itsdangerous.TimestampSigner(settings.SECRET_KEY, salt=SALT)
+    # The salt keeps these signatures from passing anywhere else SECRET_KEY signs things, and the reverse
+    return itsdangerous.TimestampSigner(settings.SECRET_KEY, salt=settings.DOWNLOAD_COOKIE_SALT)
 
 
 def make_download_cookie_value():
