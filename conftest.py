@@ -67,6 +67,13 @@ def override_settings():
 
 
 @pytest.fixture()
+def no_gv_addons():
+    with mock.patch('osf.external.gravy_valet.request_helpers.user_has_addon_accounts', return_value=False), \
+            mock.patch('osf.external.gravy_valet.request_helpers.resource_has_configured_addons', return_value=False):
+        yield
+
+
+@pytest.fixture()
 def fake():
     return Factory.create()
 
