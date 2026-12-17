@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.core.exceptions import PermissionDenied
 from django.contrib.auth.models import Permission
 from django.contrib.messages.storage.fallback import FallbackStorage
+from django.utils import timezone
 
 from tests.base import AdminTestCase
 from website import settings
@@ -20,8 +21,10 @@ from osf.models.spam import SpamStatus
 from osf_tests.factories import (
     UserFactory,
     AuthUserFactory,
+    DraftRegistrationFactory,
     ProjectFactory,
     PreprintFactory,
+    RegistrationFactory,
     UnconfirmedUserFactory
 )
 from admin_tests.utilities import setup_view, setup_log_view, setup_form_view
@@ -839,6 +842,39 @@ class TestGetLinkView(AdminTestCase):
 
         assert project._id in link
         assert unregistered_contributor.unclaimed_records[project._id]['token'] in link
+
+    def test_get_unclaimed_draft_registration_links(self):
+        project = ProjectFactory()
+        draft_registration = DraftRegistrationFactory(branched_from=project, initiator=project.creator)
+        unregistered_contributor = draft_registration.add_unregistered_contributor(fullname='Brother Nero', email='matt@hardyboyz.biz', auth=Auth(project.creator))
+
+        request = RequestFactory().get('/fake_path')
+        view = views.GetUserClaimLinks()
+        view = setup_view(view, request, guid=unregistered_contributor._id)
+
+        links = view.get_claim_links(unregistered_contributor)
+
+        assert len(links) == 1
+        assert f'draft registration {draft_registration._id}' in links[0]
+        assert unregistered_contributor.unclaimed_records[draft_registration._id]['token'] in links[0]
+
+    def test_get_unclaimed_links_skips_registered_and_deleted_draft_registrations(self):
+        project = ProjectFactory()
+        registered_draft = DraftRegistrationFactory(branched_from=project, initiator=project.creator)
+        unregistered_contributor = registered_draft.add_unregistered_contributor(fullname='Brother Nero', email='matt@hardyboyz.biz', auth=Auth(project.creator))
+        registered_draft.registered_node = RegistrationFactory(project=project)
+        registered_draft.save()
+        deleted_draft = DraftRegistrationFactory(branched_from=project, initiator=project.creator)
+        deleted_draft.add_unregistered_contributor(fullname='Brother Nero', email='matt@hardyboyz.biz', auth=Auth(project.creator), existing_user=unregistered_contributor)
+        deleted_draft.deleted = timezone.now()
+        deleted_draft.save()
+
+        request = RequestFactory().get('/fake_path')
+        view = views.GetUserClaimLinks()
+        view = setup_view(view, request, guid=unregistered_contributor._id)
+
+        assert len(unregistered_contributor.unclaimed_records) == 2
+        assert view.get_claim_links(unregistered_contributor) == ['User currently has no active unclaimed records for any nodes.']
 
 
 class TestUserReindex(AdminTestCase):

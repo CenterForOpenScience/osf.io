@@ -292,13 +292,13 @@ class RegistrationContributorsList(BaseContributorList, bulk_views.BulkUpdateJSO
     ordering = ('_order',)
 
     permission_classes = (
-        ContributorDetailPermissions,
+        AdminOrPublic,
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
     )
 
     def get_resource(self):
-        return self.get_node(check_object_permissions=False)
+        return self.get_node()
 
     def get_serializer_class(self):
         if self.request.method == 'POST':

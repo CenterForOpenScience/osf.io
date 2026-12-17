@@ -1,7 +1,12 @@
+from django.contrib.admin import AdminSite
 from django.contrib.auth.models import Group
+from django.test import RequestFactory
 
-from tests.base import AdminTestCase
 from admin.common_auth.forms import OBJECT_PERMISSION_GROUP_PREFIXES, UserRegistrationForm
+from osf.admin import OSFUserAdmin
+from osf.models import OSFUser
+from osf_tests.factories import AuthUserFactory
+from tests.base import AdminTestCase
 
 
 class TestUserRegistrationForm(AdminTestCase):
@@ -38,3 +43,41 @@ class TestUserRegistrationForm(AdminTestCase):
             form = UserRegistrationForm({'osf_id': 'abc12', 'group_perms': [group.id]})
             assert not form.is_valid()
             assert 'group_perms' in form.errors
+
+
+class TestOSFUserAdminForm(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.model_admin = OSFUserAdmin(OSFUser, AdminSite())
+        self.user = AuthUserFactory()
+        self.object_groups = [
+            Group.objects.create(name=f'{prefix}test_group') for prefix in OBJECT_PERMISSION_GROUP_PREFIXES
+        ]
+
+    def test_change_form_excludes_object_permission_groups_and_password(self):
+        request = RequestFactory().get('/')
+        form = self.model_admin.get_form(request, self.user)()
+
+        choices = set(form.fields['groups'].queryset)
+        assert Group.objects.get(name='read_only') in choices
+        assert Group.objects.get(name='osf_admin') in choices
+        assert choices.isdisjoint(self.object_groups)
+        assert 'password' not in form.fields
+
+    def test_saving_visible_groups_preserves_object_permission_groups(self):
+        old_group = Group.objects.get(name='read_only')
+        new_group = Group.objects.get(name='osf_admin')
+        self.user.groups.add(old_group, *self.object_groups)
+        password = self.user.password
+        request = RequestFactory().post('/', {'groups': [new_group.pk]})
+        form_class = self.model_admin.get_form(request, self.user, fields=['groups'])
+        form = form_class(request.POST, instance=self.user)
+
+        assert form.is_valid(), form.errors
+        form.save(commit=False)
+        self.model_admin.save_model(request, self.user, form, change=True)
+        self.model_admin.save_related(request, form, [], change=True)
+
+        self.user.refresh_from_db()
+        assert set(self.user.groups.all()) == {new_group, *self.object_groups}
+        assert self.user.password == password
