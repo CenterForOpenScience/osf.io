@@ -708,8 +708,14 @@ def unserialize_social(auth, **kwargs):
     user = auth.user
     json_data = escape_html(request.get_json())
 
-    for soc in user.SOCIAL_FIELDS.keys():
-        user.social[soc] = json_data.get(soc)
+    if 'profileWebsites' in json_data:
+        raise HTTPError(http_status.HTTP_400_BAD_REQUEST, data=dict(
+            message_long='Personal website links are read-only.'
+        ))
+
+    for soc in user.SOCIAL_FIELDS:
+        if soc != 'profileWebsites':
+            user.social[soc] = json_data.get(soc)
 
     try:
         user.save()
