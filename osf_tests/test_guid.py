@@ -1,11 +1,13 @@
 from unittest import mock
 
 from django.core.exceptions import MultipleObjectsReturned
+from django.db import transaction
+from django.db.models import ProtectedError
 import pytest
 
 from framework.auth import Auth
 from api_tests.utils import create_test_file
-from osf.models import AbstractNode, Guid, GuidVersionsThrough, NodeLicenseRecord, OSFUser, Preprint
+from osf.models import AbstractNode, BaseFileNode, Guid, GuidVersionsThrough, NodeLicenseRecord, OSFUser, Preprint
 from osf.models.base import (
     GuidReassignError,
     VersionedGuidMixin,
@@ -555,3 +557,102 @@ class TestGuidRedirect:
         AbstractNode.objects.filter(pk=project.pk).update(is_deleted=True)  # marked as deleted, still in the db
         assert guid_redirect_url(self.reloaded(project)) == self.URL
         assert guid_redirect_url(self.reloaded(component)) == self.URL
+
+
+@pytest.mark.django_db
+class TestGuidRedirectDeleteProtection:
+    """A guid with redirects cannot be deleted,
+        and not possible to hard delete nodes preprints etc. with redirect_url"""
+
+    URL = 'https://google.com'
+
+    @pytest.fixture()
+    def user(self):
+        return AuthUserFactory()
+
+    @pytest.fixture()
+    def project(self, user):
+        return ProjectFactory(creator=user)
+
+    @staticmethod
+    def set_redirect(osf_item, url=URL):
+        guid = coerce_guid(osf_item)
+        guid.redirect_url = url
+        guid.save()
+        return guid
+
+    def test_guid_with_redirect_cannot_be_deleted(self, project):
+        guid = self.set_redirect(project)
+        with pytest.raises(ProtectedError), transaction.atomic():
+            guid.delete()
+        assert Guid.objects.filter(pk=guid.pk).exists()
+
+    def test_guid_queryset_delete_is_blocked(self, project):
+        guid = self.set_redirect(project)
+        with pytest.raises(ProtectedError), transaction.atomic():
+            Guid.objects.filter(pk=guid.pk).delete()
+        assert Guid.objects.filter(pk=guid.pk).exists()
+
+    def test_guid_without_redirect_can_be_deleted(self, project):
+        guid = coerce_guid(project)
+        guid.delete()
+        assert not Guid.objects.filter(pk=guid.pk).exists()
+
+    def test_guid_with_cleared_redirect_can_be_deleted(self, project):
+        guid = self.set_redirect(project)
+        guid.redirect_url = None
+        guid.save()
+        guid.delete()
+        assert not Guid.objects.filter(pk=guid.pk).exists()
+
+    def test_hard_deleting_node_is_blocked(self, project):
+        guid = self.set_redirect(project)
+        with pytest.raises(ProtectedError), transaction.atomic():
+            project.delete()
+        assert AbstractNode.objects.filter(pk=project.pk).exists()
+        assert Guid.objects.get(pk=guid.pk).redirect_url == self.URL
+
+    def test_hard_deleting_node_without_redirect_still_deletes_guid(self, project):
+        guid_pk = coerce_guid(project).pk
+        project.delete()
+        assert not Guid.objects.filter(pk=guid_pk).exists()
+
+    def test_hard_deleting_preprint_is_blocked(self, user):
+        preprint = PreprintFactory(creator=user)
+        guid = self.set_redirect(preprint)
+        with pytest.raises(ProtectedError), transaction.atomic():
+            preprint.delete()
+        assert Preprint.objects.filter(pk=preprint.pk).exists()
+        assert Guid.objects.get(pk=guid.pk).redirect_url == self.URL
+
+    def test_hard_deleting_file_is_blocked(self, project, user):
+        file = create_test_file(project, user, filename='a.txt')
+        guid = self.set_redirect(file)
+        with pytest.raises(ProtectedError), transaction.atomic():
+            BaseFileNode.objects.filter(pk=file.pk).delete()
+        assert BaseFileNode.objects.filter(pk=file.pk).exists()
+        assert Guid.objects.get(pk=guid.pk).redirect_url == self.URL
+
+    def test_soft_deleting_node_keeps_guid_and_redirect(self, project, user):
+        guid = self.set_redirect(project)
+        project.remove_node(Auth(user))
+        project.refresh_from_db()
+        assert project.is_deleted
+        assert Guid.objects.get(pk=guid.pk).redirect_url == self.URL
+        assert guid_redirect_url(project) == self.URL
+
+    def test_deleting_file_keeps_guid_and_redirect(self, project, user):
+        file = create_test_file(project, user, filename='a.txt')
+        guid = self.set_redirect(file)
+        file.delete(user=user)
+        assert Guid.objects.get(pk=guid.pk).redirect_url == self.URL
+        assert guid_redirect_url(BaseFileNode.objects.get(pk=file.pk)) == self.URL
+
+    def test_deleting_registration_keeps_guid_and_redirect(self, user):
+        registration = RegistrationFactory(creator=user)
+        guid = self.set_redirect(registration)
+        registration.delete_registration_tree(save=True)
+        registration.refresh_from_db()
+        assert registration.is_deleted
+        assert Guid.objects.get(pk=guid.pk).redirect_url == self.URL
+        assert guid_redirect_url(registration) == self.URL

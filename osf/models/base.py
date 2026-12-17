@@ -8,9 +8,9 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import MultipleObjectsReturned
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connections, models, transaction
-from django.db.models import ForeignKey, UniqueConstraint
+from django.db.models import ForeignKey, ProtectedError, UniqueConstraint
 from django.db.models.query import QuerySet
-from django.db.models.signals import post_save
+from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from django_extensions.db.models import TimeStampedModel
 
@@ -555,7 +555,8 @@ class GuidMixin(BaseIDMixin):
 
     objects = GuidMixinQuerySet.as_manager()
 
-    # TODO: use pre-delete signal to disable delete cascade
+    # Deleting an instance cascades to its Guid rows (via ``guids``). Guids that have a redirect url are
+    # protected from that cascade by the ``protect_guid_with_redirect`` pre_delete receiver below.
 
     def __unicode__(self):
         return f'{self._id}'
@@ -717,6 +718,22 @@ def _clear_cached_guid(instance):
     has_cached_guids = hasattr(instance, '_prefetched_objects_cache') and 'guids' in instance._prefetched_objects_cache
     if has_cached_guids:
         del instance._prefetched_objects_cache['guids']
+
+
+@receiver(pre_delete, sender=Guid)
+def protect_guid_with_redirect(sender, instance, **kwargs):
+    """Never delete a Guid that has a redirect url
+
+    Django sends `pre_delete` for Guids, so this blocks  `guid.delete()`, `Guid.objects.filter(...).delete()` and hard deletes of the referent
+    (node, registration, preprint, file, ...) alike. Clear `redirect_url` first to delete the guid.
+
+    Note: must have **kwargs though not used since signal receivers must accept keyword arguments.
+    """
+    if instance.redirect_url:
+        raise ProtectedError(
+            f'Guid "{instance._id}" has a redirect url and cannot be deleted. Clear the redirect url first.',
+            [instance],
+        )
 
 
 @receiver(post_save)
