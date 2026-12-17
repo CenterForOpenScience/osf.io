@@ -27,6 +27,7 @@ urlpatterns = [
                 re_path(r'^cedar_metadata_records/', include('api.cedar_metadata_records.urls', namespace='cedar-metadata-records')),
                 re_path(r'^meetings/', include('api.meetings.urls', namespace='meetings')),
                 re_path(r'^metrics/', include('api.metrics.urls', namespace='metrics')),
+                re_path(r'^download_cookie/', include('api.download_cookie.urls', namespace='download_cookie')),
                 re_path(r'^registries/(?P<provider_id>\w+)/bulk_create/(?P<filename>.*)/$', RegistrationBulkCreate.as_view(), name='bulk_create_csv'),
             ],
         ),
