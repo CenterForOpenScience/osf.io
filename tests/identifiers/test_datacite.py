@@ -127,6 +127,18 @@ class TestDataCiteClient:
         assert resource_type.text == 'Pre-registration'
         assert resource_type.attrib['resourceTypeGeneral'] == 'Dataset'
 
+    def test_datacite_build_metadata_ignores_resource_type_stored_for_registration(self, registration, datacite_client):
+        # registrations used to copy their project's resource type, and users could change it
+        record = GuidMetadataRecord.objects.for_guid(registration._id)
+        record.resource_type_general = 'JournalArticle'
+        record.save()
+        metadata_xml = datacite_client.build_metadata(registration)
+        parser = lxml.etree.XMLParser(ns_clean=True, recover=True, encoding='utf-8')
+        root = lxml.etree.fromstring(metadata_xml, parser=parser)
+
+        resource_type = root.find('{%s}resourceType' % schema40.ns[None])
+        assert resource_type.attrib['resourceTypeGeneral'] == 'StudyRegistration'
+
     def test_datacite_creators_follow_osf_contributor_order(self, datacite_client):
         registration = RegistrationFactory(is_public=True)
         first = registration.creator
