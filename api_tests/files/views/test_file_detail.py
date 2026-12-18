@@ -11,12 +11,11 @@ from django.conf import settings as django_conf_settings
 from addons.base.utils import get_mfr_url
 from addons.github.models import GithubFileNode
 from addons.osfstorage import settings as osfstorage_settings
-from addons.osfstorage.listeners import checkin_files_task
 from addons.osfstorage.tests.factories import FileVersionFactory
 from api.base.settings.defaults import API_BASE
 from api_tests import utils as api_utils
 from framework.auth.core import Auth
-from osf.models import NodeLog, Node, FileVersionUserMetadata
+from osf.models import NodeLog, FileVersionUserMetadata
 from osf.utils.permissions import WRITE, READ
 from osf.utils.workflows import DefaultStates
 from osf_tests.factories import (
@@ -24,7 +23,6 @@ from osf_tests.factories import (
     CommentFactory,
     ProjectFactory,
     RegistrationFactory,
-    UserFactory,
     PreprintFactory,
 )
 from website import settings as website_settings
@@ -252,87 +250,63 @@ class TestFileView:
         assert res.status_code == 200
         assert can_comment is False
 
-    def test_checkout(self, app, user, file, file_url, node):
-        assert file.checkout is None
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': user._id
-                    }
-                }
-            }, auth=user.auth)
-        file.reload()
+    @pytest.mark.parametrize(('method', 'checked_out'), [('put_json_api', False), ('patch_json_api', True)])
+    def test_checkout_attribute_is_ignored(self, app, user, file, file_url, method, checked_out):
+        original_owner = user if checked_out else None
+        file.checkout = original_owner
         file.save()
-        node.reload()
-        assert res.status_code == 200
-        assert file.checkout == user
+        payload = {
+            'data': {
+                'id': file._id,
+                'type': 'files',
+                'attributes': {'checkout': None if checked_out else user._id},
+            }
+        }
 
-        res = app.get(file_url, auth=user.auth)
-        assert node.logs.count() == 2
-        assert node.logs.latest().action == NodeLog.CHECKED_OUT
-        assert node.logs.latest().user == user
-        assert user._id == res.json['data']['relationships']['checkout']['links']['related']['meta']['id']
-
-        assert '/{}users/{}/'.format(
-            API_BASE, user._id
-        ) in res.json['data']['relationships']['checkout']['links']['related']['href']
-
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': None
-                    }
-                }
-            }, auth=user.auth)
+        res = getattr(app, method)(file_url, payload, auth=user.auth)
 
         file.reload()
-        assert file.checkout is None
-        assert res.status_code == 200
+        assert file.checkout == original_owner
+        assert 'checkout' not in res.json['data'].get('relationships', {})
 
-    def test_checkout_file_error(self, app, user, file_url, file_guid_url, file):
-        # test_checkout_file_no_type
+    def test_file_update_validation(self, app, user, file_url, file_guid_url, file):
+        # test_file_update_no_type
         res = app.put_json_api(
             file_url,
-            {'data': {'id': file._id, 'attributes': {'checkout': user._id}}},
+            {'data': {'id': file._id, 'attributes': {'tags': ['updated']}}},
             auth=user.auth, expect_errors=True
         )
         assert res.status_code == 400
 
-        # test_checkout_file_no_id
+        # test_file_update_no_id
         res = app.put_json_api(
             file_url,
-            {'data': {'type': 'files', 'attributes': {'checkout': user._id}}},
+            {'data': {'type': 'files', 'attributes': {'tags': ['updated']}}},
             auth=user.auth, expect_errors=True
         )
         assert res.status_code == 400
 
-        # test_checkout_file_incorrect_type
+        # test_file_update_incorrect_type
         res = app.put_json_api(
             file_url, {
                 'data': {
                     'id': file._id,
                     'type': 'Wrong type.',
                     'attributes': {
-                        'checkout': user._id
+                        'tags': ['updated']
                     }
                 }
             }, auth=user.auth, expect_errors=True)
         assert res.status_code == 409
 
-        # test_checkout_file_incorrect_id
+        # test_file_update_incorrect_id
         res = app.put_json_api(
             file_url, {
                 'data': {
                     'id': '12345',
                     'type': 'files',
                     'attributes': {
-                        'checkout': user._id
+                        'tags': ['updated']
                     }
                 }
             }, auth=user.auth, expect_errors=True)
@@ -345,206 +319,41 @@ class TestFileView:
                     'id': file.get_guid(create=True)._id,
                     'type': 'files',
                     'attributes': {
-                        'checkout': user._id
+                        'tags': ['updated']
                     }
                 }
             }, auth=user.auth, expect_errors=True)
         assert res.status_code == 200
 
-    def test_must_set_self(self, app, user, file, file_url):
-        user_unauthorized = UserFactory()
-        assert file.checkout is None
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': user_unauthorized._id
-                    }
-                }
-            }, auth=user.auth, expect_errors=True, )
-        file.reload()
-        assert res.status_code == 400
-        assert file.checkout is None
-
-    def test_must_be_self(self, app, file, file_url):
-        user = AuthUserFactory()
+    @pytest.mark.parametrize(('permission', 'status'), [(READ, 403), (WRITE, 200)])
+    def test_update_file_with_legacy_checkout(self, app, user, node, file, file_url, permission, status):
+        contributor = AuthUserFactory()
+        node.add_contributor(contributor, permissions=permission, save=True)
         file.checkout = user
         file.save()
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': user._id
-                    }
-                }
-            }, auth=user.auth, expect_errors=True, )
-        file.reload()
-        assert res.status_code == 403
-        assert file.checkout == user
+        payload = {
+            'data': {
+                'id': file._id,
+                'type': 'files',
+                'attributes': {'tags': ['updated']},
+            }
+        }
 
-    def test_admin_can_checkin(self, app, user, node, file, file_url):
-        user_unauthorized = UserFactory()
-        node.add_contributor(user_unauthorized)
-        file.checkout = user_unauthorized
-        file.save()
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': None
-                    }
-                }
-            }, auth=user.auth, expect_errors=True, )
-        file.reload()
-        node.reload()
-        assert res.status_code == 200
-        assert file.checkout is None
-        assert node.logs.latest().action == NodeLog.CHECKED_IN
-        assert node.logs.latest().user == user
+        res = app.put_json_api(file_url, payload, auth=contributor.auth, expect_errors=True)
 
-    def test_admin_can_checkout(self, app, user, file_url, file, node):
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': user._id
-                    }
-                }
-            }, auth=user.auth, expect_errors=True, )
-        file.reload()
-        node.reload()
-        assert res.status_code == 200
-        assert file.checkout == user
-        assert node.logs.latest().action == NodeLog.CHECKED_OUT
-        assert node.logs.latest().user == user
-
-    def test_cannot_checkin_when_already_checked_in(
-            self, app, user, node, file, file_url):
-        count = node.logs.count()
-        assert not file.is_checked_out
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': None
-                    }
-                }
-            }, auth=user.auth, expect_errors=True, )
-        file.reload()
-        node.reload()
-        assert res.status_code == 200
-        assert node.logs.count() == count
-        assert file.checkout is None
-
-    def test_cannot_checkout_when_checked_out(
-            self, app, user, node, file, file_url):
-        user_unauthorized = UserFactory()
-        node.add_contributor(user_unauthorized)
-        file.checkout = user_unauthorized
-        file.save()
-        count = node.logs.count()
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': user._id
-                    }
-                }
-            }, auth=user.auth, expect_errors=True, )
-        file.reload()
-        node.reload()
-        assert res.status_code == 200
-        assert file.checkout == user_unauthorized
-        assert node.logs.count() == count
-
-    def test_noncontrib_and_read_contrib_cannot_checkout(
-            self, app, file, node, file_url):
-        # test_noncontrib_cannot_checkout
-        non_contrib = AuthUserFactory()
-        assert file.checkout is None
-        assert not node.has_permission(non_contrib, READ)
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': non_contrib._id
-                    }
-                }
-            }, auth=non_contrib.auth, expect_errors=True, )
-        file.reload()
-        node.reload()
-        assert res.status_code == 403
-        assert file.checkout is None
-        assert node.logs.latest().action != NodeLog.CHECKED_OUT
-
-        # test_read_contrib_cannot_checkout
-        read_contrib = AuthUserFactory()
-        node.add_contributor(read_contrib, permissions=READ)
-        node.save()
-        assert not node.can_edit(user=read_contrib)
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': None
-                    }
-                }
-            }, auth=read_contrib.auth, expect_errors=True)
-        file.reload()
-        assert res.status_code == 403
-        assert file.checkout is None
-        assert node.logs.latest().action != NodeLog.CHECKED_OUT
-
-    def test_write_contrib_can_checkin(self, app, node, file, file_url):
-        write_contrib = AuthUserFactory()
-        node.add_contributor(write_contrib, permissions=WRITE)
-        node.save()
-        assert node.can_edit(user=write_contrib)
-        file.checkout = write_contrib
-        file.save()
-        res = app.put_json_api(
-            file_url, {
-                'data': {
-                    'id': file._id,
-                    'type': 'files',
-                    'attributes': {
-                        'checkout': None
-                    }
-                }
-            }, auth=write_contrib.auth, )
-        file.reload()
-        assert res.status_code == 200
-        assert file.checkout is None
+        assert res.status_code == status
+        assert file.tags.filter(name='updated').exists() == (permission == WRITE)
 
     @mock.patch('addons.osfstorage.listeners.enqueue_postcommit_task')
-    def test_removed_contrib_files_checked_in(self, mock_enqueue, app, node, file):
-        write_contrib = AuthUserFactory()
-        node.add_contributor(write_contrib, permissions=WRITE)
-        node.save()
-        assert node.can_edit(user=write_contrib)
-        file.checkout = write_contrib
+    def test_removed_contributor_does_not_enqueue_checkin(self, mock_enqueue, node, file):
+        contributor = AuthUserFactory()
+        node.add_contributor(contributor, permissions=WRITE, save=True)
+        file.checkout = contributor
         file.save()
-        assert file.is_checked_out
 
-        node.remove_contributor(write_contrib, auth=Auth(write_contrib))
+        node.remove_contributor(contributor, auth=Auth(contributor))
 
-        mock_enqueue.assert_called_with(checkin_files_task, (node._id, write_contrib._id,), {}, celery=True)
+        mock_enqueue.assert_not_called()
 
     def test_must_be_osfstorage(self, app, user, file, file_url):
         file.recast(GithubFileNode._typedmodels_type)
@@ -555,7 +364,7 @@ class TestFileView:
                     'id': file._id,
                     'type': 'files',
                     'attributes': {
-                        'checkout': user._id
+                        'tags': ['updated']
                     }
                 }
             }, auth=user.auth, expect_errors=True, )
@@ -811,8 +620,6 @@ class TestFileTagging:
                 }
             }
         }
-        if isinstance(file.target, Node):
-            payload['data']['attributes']['checkout'] = None
         return payload
 
     @pytest.fixture()

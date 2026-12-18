@@ -76,8 +76,7 @@ class BaseFileNode(TypedModel, CommentableMixin, OptionalGuidMixin, Taggable, Ob
     version_identifier = 'revision'  # For backwards compatibility
     FOLDER, FILE, ANY = 0, 1, 2
 
-    # The User that has this file "checked out"
-    # Should only be used for OsfStorage
+    # Legacy checkout owners for the notification campaign and cleanup.
     checkout = models.ForeignKey('osf.OSFUser', blank=True, null=True, on_delete=models.CASCADE)
     # The last time the touch method was called on this FileNode
     last_touched = NonNaiveDateTimeField(null=True, blank=True)
@@ -249,14 +248,6 @@ class BaseFileNode(TypedModel, CommentableMixin, OptionalGuidMixin, Taggable, Ob
         version_name = name or self.name
         BaseFileVersionsThrough.objects.create(fileversion=version, basefilenode=self, version_name=version_name)
         return version
-
-    @classmethod
-    def files_checked_out(cls, user):
-        """
-        :param user: The user with checked out files
-        :return: A queryset of all FileNodes checked out by user
-        """
-        return cls.objects.filter(checkout=user)
 
     @classmethod
     def resolve_class(cls, provider, type_integer):
@@ -531,6 +522,7 @@ class File(models.Model):
         return version
 
     def serialize(self):
+        # WaterButler require checkout metadata key.
         newest_version = self.versions.all().last()
 
         if not newest_version:
@@ -541,13 +533,13 @@ class File(models.Model):
                 'created': None,
                 'contentType': None,
                 'downloads': self.get_download_count(),
-                'checkout': self.checkout._id if self.checkout else None,
+                'checkout': None,
             })
 
         return dict(self._serialize(), **{
             'size': newest_version.size,
             'downloads': self.get_download_count(),
-            'checkout': self.checkout._id if self.checkout else None,
+            'checkout': None,
             'version': newest_version.identifier if newest_version else None,
             'contentType': newest_version.content_type if newest_version else None,
             'modified': newest_version.external_modified.isoformat() if newest_version.external_modified else None,

@@ -8,6 +8,7 @@ from django.db.models import Q
 
 from osf.email import _build_sendgrid_personalizations, _sendgrid_client, get_sendgrid_client
 from osf.email.notification_campaign import (
+    CHECKOUT_OWNERS_PRESET,
     NotificationCampaignTask,
     assign_batch_id_to_recipients,
     build_campaign_filter_query,
@@ -401,6 +402,24 @@ class TestExcludeNonContributors:
 
 
 class TestCreateCampaignRecipients:
+
+    def test_checkout_preset_creates_one_recipient_per_owner(self, campaign):
+        owner = UserFactory()
+        project = ProjectFactory()
+        root = project.get_addon('osfstorage').get_root()
+        for name in ('first.txt', 'second.txt'):
+            file = root.append_file(name)
+            file.checkout = owner
+            file.save()
+        campaign.metadata['filters'] = {'predefined': CHECKOUT_OWNERS_PRESET}
+        campaign.save()
+
+        create_campaign_recipients(campaign_id=campaign.id)
+
+        recipients = NotificationCampaignRecipient.objects.filter(campaign=campaign)
+        assert list(recipients.values_list('user_id', flat=True)) == [owner.id]
+        campaign.refresh_from_db()
+        assert campaign.recipient_count == 1
 
     def test_creates_recipients_with_activity_scores(self, campaign):
         high = UserFactory()
