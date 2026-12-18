@@ -3,10 +3,10 @@ from copy import deepcopy
 
 PRESETS = {
     'load': {'label': 'Custom load test', 'version': 1, 'defaults': {}},
-    'retry': {'label': 'Retry and recovery', 'version': 2,
-              'defaults': {'queue': 'celery', 'tasks_per_scenario': 1, 'transient_failures': 2, 'retry_delay': 2, 'max_retries': 3, 'deadline_seconds': 120}},
-    'workflow': {'label': 'Workflow correctness', 'version': 2,
-                 'defaults': {'queue': 'celery', 'workflow_count': 1, 'chain_length': 2, 'group_size': 3, 'chord_size': 3, 'deadline_seconds': 120}},
+    'retry': {'label': 'Retry and recovery', 'version': 3,
+              'defaults': {'queue': 'OSF_DEFAULT', 'tasks_per_scenario': 1, 'transient_failures': 2, 'retry_delay': 2, 'max_retries': 3, 'deadline_seconds': 120}},
+    'workflow': {'label': 'Workflow correctness', 'version': 3,
+                 'defaults': {'queue': 'OSF_DEFAULT', 'workflow_count': 1, 'chain_length': 2, 'group_size': 3, 'chord_size': 3, 'deadline_seconds': 120}},
 }
 
 
