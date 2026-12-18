@@ -20,16 +20,18 @@ def make_suite(kind='retry'):
     return Suite.objects.create(config=resolve(kind, {}), started_at=timezone.now(), status='running')
 
 
-def test_presets_are_snapshotted():
-    config = resolve('retry', {'retry_delay': 5})
-    config['queue'] = 'low'
-    assert resolve('retry', {})['queue'] == 'celery'
-    assert config['preset_version'] == 2
+@pytest.mark.parametrize('preset', ['retry', 'workflow'])
+def test_presets_are_snapshotted(preset):
+    config = resolve(preset, {'queue': 'OSF_SHORT'})
+    assert config['queue'] == 'OSF_SHORT'
+    config['queue'] = 'OSF_LONG'
+    assert resolve(preset, {})['queue'] == 'OSF_DEFAULT'
+    assert config['preset_version'] == 3
 
 
 def test_retry_exhaustion_is_expected_failure():
     suite = make_suite()
-    task = Task.objects.create(suite=suite, queue='celery', scenario='non_retryable',
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='non_retryable',
                                expected={'failures': 1, 'attempts': 1, 'status': 'failed'})
     with pytest.raises(RuntimeError):
         scenarios.scenario_task.run(test_task_id=str(task.id))
@@ -43,7 +45,7 @@ def test_retry_exhaustion_is_expected_failure():
 
 def test_retry_is_nonterminal_and_cancelled():
     suite = make_suite()
-    task = Task.objects.create(suite=suite, queue='celery', scenario='transient',
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='transient',
                                expected={'failures': 2, 'attempts': 3, 'status': 'succeeded'})
     with patch.object(scenarios.scenario_task, 'retry', side_effect=Retry()):
         with pytest.raises(Retry):
@@ -59,7 +61,7 @@ def test_retry_is_nonterminal_and_cancelled():
 
 def test_workflow_result_validation():
     suite = make_suite('workflow')
-    task = Task.objects.create(suite=suite, queue='celery', scenario='callback', expected={'result': 6})
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='callback', expected={'result': 6})
     assert scenarios.scenario_task.run([1, 2, 3], test_task_id=str(task.id)) == 6
     control.finish_publishing(suite.id)
     suite.refresh_from_db()
@@ -70,7 +72,7 @@ def test_deadline_finishes_missing_work():
     suite = make_suite('workflow')
     suite.deadline_at = timezone.now() - timedelta(seconds=1)
     suite.save()
-    Task.objects.create(suite=suite, queue='celery', scenario='callback', expected={'result': 3})
+    Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='callback', expected={'result': 3})
     scenarios.sync_overdue_suites.run()
     suite.refresh_from_db()
     assert suite.verdict == 'failed'
@@ -90,7 +92,7 @@ def test_workflow_registers_all_steps_before_dispatch():
 
 def test_duplicate_callback_invalidates_verdict():
     suite = make_suite('workflow')
-    task = Task.objects.create(suite=suite, queue='celery', scenario='callback', expected={'result': 3})
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='callback', expected={'result': 3})
     scenarios.scenario_task.run([1, 2], test_task_id=str(task.id))
     scenarios.scenario_task.run([1, 2], test_task_id=str(task.id))
     control.finish_publishing(suite.id)
@@ -112,7 +114,7 @@ def test_custom_workflow_sizes_and_expected_results():
 
 def test_scenario_worker_locks_only_its_task_and_leaves_suite_for_coordinator():
     suite = make_suite('workflow')
-    task = Task.objects.create(suite=suite, queue='celery', scenario='chain.0', expected={'value': 2, 'result': 2})
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='chain.0', expected={'value': 2, 'result': 2})
     with CaptureQueriesContext(connection) as queries:
         assert scenarios.scenario_task.run(test_task_id=str(task.id)) == 2
     locked = [query['sql'] for query in queries if 'FOR UPDATE' in query['sql']]
@@ -129,7 +131,7 @@ def test_coordinator_syncs_retry_progress_then_finalizes():
     suite = make_suite()
     suite.deadline_at = timezone.now() + timedelta(seconds=30)
     suite.save()
-    task = Task.objects.create(suite=suite, queue='celery', scenario='transient', status='retrying',
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='transient', status='retrying',
                                expected={'status': 'succeeded', 'result': 0})
 
     def finish_on_next_poll(seconds):
@@ -153,7 +155,7 @@ def test_coordinator_syncs_retry_progress_then_finalizes():
 
 def test_late_callback_does_not_rewrite_final_suite():
     suite = make_suite('workflow')
-    task = Task.objects.create(suite=suite, queue='celery', scenario='callback', expected={'result': 3})
+    task = Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='callback', expected={'result': 3})
     scenarios.scenario_task.run([1, 2], test_task_id=str(task.id))
     control.finish_publishing(suite.id)
     suite.refresh_from_db()
@@ -190,7 +192,7 @@ def test_cancellation_saves_final_progress_for_delayed_retries():
     suite.publishing_finished_at = timezone.now()
     suite.results = {'progress': {'retrying': 1, 'active': 1}}
     suite.save()
-    Task.objects.create(suite=suite, queue='celery', scenario='transient', status=Task.Status.RETRYING)
+    Task.objects.create(suite=suite, queue='OSF_DEFAULT', scenario='transient', status=Task.Status.RETRYING)
     control.cancel_suite(suite.id, None, Mock())
     suite.refresh_from_db()
     assert suite.status == Suite.Status.CANCELLED

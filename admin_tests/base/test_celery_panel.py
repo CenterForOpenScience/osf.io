@@ -170,9 +170,9 @@ def test_retry_form_requires_recoverable_transient_case():
 
 
 def test_queue_allowlist_is_shared_and_configurable(monkeypatch):
-    monkeypatch.setattr(settings, 'CELERY_STRESS_TEST_QUEUES', ('low', 'unknown'))
-    assert list(WorkloadForm().fields['queue'].choices) == [('low', 'low')]
-    assert list(CeleryScenarioForm(suite_type='retry').fields['queue'].choices) == [('low', 'low')]
+    monkeypatch.setattr(settings, 'CELERY_STRESS_TEST_QUEUES', ('OSF_SHORT', 'unknown'))
+    assert list(WorkloadForm().fields['queue'].choices) == [('OSF_SHORT', 'OSF_SHORT')]
+    assert list(CeleryScenarioForm(suite_type='retry').fields['queue'].choices) == [('OSF_SHORT', 'OSF_SHORT')]
 
 
 def test_load_submission_rejects_large_run(admin_views):

@@ -14,12 +14,12 @@ pytestmark = pytest.mark.django_db
 def suite():
     return Suite.objects.create(config={
         'name': 'Test suite', 'total_duration': 1, 'max_total_rate': 10,
-        'workloads': [{'name': 'I/O', 'mode': 'io', 'queue': 'celery', 'rate': 10,
+        'workloads': [{'name': 'I/O', 'mode': 'io', 'queue': 'OSF_DEFAULT', 'rate': 10,
                        'io_seconds': 0, 'cpu_iterations': None}],
     })
 
 def make_task(suite, **kwargs):
-    return Task.objects.create(suite=suite, workload_index=0, queue='celery', **kwargs)
+    return Task.objects.create(suite=suite, workload_index=0, queue='OSF_DEFAULT', **kwargs)
 
 def test_queued_cancellation_prevents_coordinator_and_workload_execution(suite):
     task = make_task(suite)
