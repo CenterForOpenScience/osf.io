@@ -191,11 +191,18 @@ class Registration(AbstractNode):
         """
         These are registrations that should have DOIs but are missing them likely due to temporary outages.
         """
-        return Registration.objects.filter(
-            is_public=True,
-        ).exclude(
-            identifiers__category='doi',
-            moderation_state='withdrawn',
+        active_doi = Identifier.objects.filter(
+            object_id=OuterRef('pk'),
+            content_type=ContentType.objects.get_for_model(Registration),
+            category__in=('doi', 'legacy_doi'),
+            deleted__isnull=True,
+        ).exclude(value='')
+
+        return (
+            Registration.objects.filter(is_public=True, is_deleted=False)
+            .exclude(moderation_state=RegistrationModerationStates.WITHDRAWN.db_name)
+            .exclude(tags__name='qatest')
+            .exclude(Exists(active_doi))
         )
 
     @property
