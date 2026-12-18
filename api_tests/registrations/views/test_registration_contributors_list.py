@@ -3,6 +3,7 @@ import pytest
 from api.base.settings.defaults import API_BASE
 from osf_tests.factories import (
     AuthUserFactory,
+    EmbargoFactory,
     ProjectFactory,
     RegistrationFactory,
 )
@@ -148,3 +149,51 @@ class TestRegistrationContributorsList:
         contrib_dict = {contrib['id']: contrib for contrib in data}
         assert contrib_dict[update_payload_one['id']]['attributes']['permission'] == permissions.ADMIN
         assert contrib_dict[update_payload_two['id']]['attributes']['permission'] == permissions.WRITE
+
+    def test_embargoed_registration_contributors_read_permissions(self, app, user, user_two):
+        registration = RegistrationFactory(creator=user, embargo=EmbargoFactory(user=user), is_public=False)
+        url = f'/{API_BASE}registrations/{registration._id}/contributors/'
+
+        # logged out
+        res = app.get(url, expect_errors=True)
+        assert res.status_code == 401
+
+        # logged in, not a contributor
+        res = app.get(url, auth=user_two.auth, expect_errors=True)
+        assert res.status_code == 403
+
+        # contributor
+        res = app.get(url, auth=user.auth)
+        assert res.status_code == 200
+        assert user._id in [contrib['embeds']['users']['data']['id'] for contrib in res.json['data']]
+
+    def test_public_registration_contributors_readable_logged_out(self, app, url_public, user):
+        res = app.get(url_public)
+        assert res.status_code == 200
+        assert user._id in [contrib['embeds']['users']['data']['id'] for contrib in res.json['data']]
+
+    def test_non_admin_cannot_add_contributors(self, app, user_two, user_three, registration_public, url_public, payload_two):
+        registration_public.add_contributor(user_two, permissions=permissions.WRITE, save=True)
+
+        # logged out
+        res = app.post_json_api(url_public, {'data': payload_two}, expect_errors=True)
+        assert res.status_code == 401
+
+        # write contributor
+        res = app.post_json_api(url_public, {'data': payload_two}, auth=user_two.auth, expect_errors=True)
+        assert res.status_code == 403
+
+        registration_public.reload()
+        assert user_three not in registration_public.contributors
+
+    def test_non_admin_cannot_bulk_update_contributors(
+            self, app, user_two, registration_with_contributors, url_with_contributors, update_payload_two):
+        # user_two is a read contributor on registration_with_contributors
+        res = app.patch_json_api(
+            url_with_contributors,
+            {'data': [update_payload_two]},
+            auth=user_two.auth,
+            expect_errors=True,
+            bulk=True,
+        )
+        assert res.status_code == 403

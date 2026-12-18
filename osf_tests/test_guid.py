@@ -344,6 +344,7 @@ class TestGuidVersionsThrough:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures('no_gv_addons')
 class TestReassignGuid:
 
     @pytest.fixture(params=['user', 'node', 'bookmark'])

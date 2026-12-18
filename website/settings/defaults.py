@@ -747,6 +747,8 @@ class CeleryConfig:
         'scripts.refresh_addon_tokens': {'queue': task_osf_long_queue},  # Refresh time grows with the connected add-ons.
         'website.archiver.tasks.force_archive': {'queue': task_osf_long_queue},  # Admin archive request can involve multiple add-ons. Stores results.
         'website.archiver.tasks.make_copy_request': {'queue': task_osf_long_queue},  # Archive copy requests can block on the provider. Stores results.
+        'osf.management.commands.delete_old_failed_logins': {'queue': task_osf_long_queue},  # Deletes expired failed-login records. Stores results.
+        'osf.utils.guid_log_rewrite.task__rewrite_log_guid_references': {'queue': task_osf_long_queue},  # Rewrites GUID references across log tables in chunks.
 
         # OSF_DEFAULT
         'api.share.utils.task__reindex_failed_or_not_indexed_resource_into_share': {'queue': task_default_queue},  # Admin-triggered bulk SHARE reindex. Stores results.
@@ -829,6 +831,7 @@ class CeleryConfig:
         'scripts.premigrate_created_modified',
         'scripts.add_missing_identifiers_to_preprints',
         'osf.management.commands.clear_expired_sessions',
+        'osf.management.commands.delete_old_failed_logins',
         'osf.management.commands.deactivate_requested_accounts',
         'osf.management.commands.correct_registration_moderation_states',
         'osf.management.commands.sync_collection_provider_indices',
@@ -844,6 +847,7 @@ class CeleryConfig:
         'osf.management.commands.monthly_reporters_go',
         'osf.external.spam.tasks',
         'api.share.utils',
+        'osf.utils.guid_log_rewrite',
         'scripts.remove_after_use.merge_notification_subscription_provider_ct',
         'scripts.disable_removed_beat_tasks',
         'osf.management.commands.delete_withdrawn_or_failed_registration_files',
@@ -969,6 +973,11 @@ class CeleryConfig:
             'task': 'osf.management.commands.clear_expired_sessions',
             'schedule': crontab(minute=0, hour=5),  # Daily 12 a.m
             'kwargs': {'dry_run': False},
+        },
+        'delete_old_failed_logins': {
+            'task': 'osf.management.commands.delete_old_failed_logins',
+            'schedule': crontab(minute=15, hour=5),  # Daily 12:15 a.m.
+            'kwargs': {'days': 30, 'dry_run': False},
         },
         'registration_schema_metrics': {
             'task': 'management.commands.registration_schema_metrics',

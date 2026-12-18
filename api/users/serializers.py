@@ -1,3 +1,4 @@
+import hashlib
 from typing import Any, Dict
 
 from django.utils import timezone
@@ -666,14 +667,29 @@ class UserSettingsUpdateSerializer(UserSettingsSerializer):
         return instance
 
 
+def get_unconfirmed_email_id(token):
+    # Public id for an unconfirmed email. The raw token is the confirmation secret
+    # and must only reach the address owner via the confirmation email.
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def get_email_verification_token(user, email_id):
+    for token in user.email_verifications or {}:
+        if get_unconfirmed_email_id(token) == email_id:
+            return token
+    return None
+
+
 class UserEmail:
-    def __init__(self, email_id, address, confirmed, verified, primary, is_merge=False):
+    def __init__(self, email_id, address, confirmed, verified, primary, is_merge=False, token=None):
         self.id = email_id
         self.address = address
         self.confirmed = confirmed
         self.verified = verified
         self.primary = primary
         self.is_merge = is_merge
+        # Raw confirmation token for unconfirmed emails; server-side only, never serialized
+        self.token = token
 
 
 class UserEmailsSerializer(JSONAPISerializer):
@@ -735,7 +751,14 @@ class UserEmailsSerializer(JSONAPISerializer):
         except BlockedEmailError:
             raise exceptions.ValidationError('This email address domain is blocked.')
 
-        return UserEmail(email_id=token, address=address, confirmed=False, verified=False, primary=False, is_merge=is_merge)
+        return UserEmail(
+            email_id=get_unconfirmed_email_id(token),
+            address=address,
+            confirmed=False,
+            verified=False,
+            primary=False,
+            is_merge=is_merge,
+        )
 
     def update(self, instance, validated_data):
         user = self.context['request'].user
@@ -760,7 +783,7 @@ class UserEmailsSerializer(JSONAPISerializer):
         if verified and not instance.verified:
             if not instance.confirmed:
                 raise exceptions.ValidationError('You cannot verify an email address that has not been confirmed by a user.')
-            user.confirm_email(token=instance.id, merge=instance.is_merge)
+            user.confirm_email(token=instance.token, merge=instance.is_merge)
             instance.verified = True
             instance.is_merge = False
             new_email = Email.objects.get(address=instance.address, user=user)
@@ -861,6 +884,7 @@ class UserMessageSerializer(JSONAPISerializer):
             institution_id,
             request,
             'institution',
+            allow_select_for_update=False,
         )
 
         if not sender.is_institutional_admin_at(institution):
