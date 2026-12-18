@@ -126,7 +126,7 @@ def get_object_or_error(model_or_qs, query_or_pk=None, request=None, display_nam
     else:
         # they passed a query
         try:
-            obj = model_cls.objects.filter(query_or_pk).select_for_update().get() if select_for_update else model_cls.objects.get(query_or_pk)
+            obj = model_cls.objects.filter(query_or_pk).select_for_update(of=('self',)).get() if select_for_update else model_cls.objects.get(query_or_pk)
         except model_cls.DoesNotExist:
             raise NotFound
 
@@ -137,9 +137,9 @@ def get_object_or_error(model_or_qs, query_or_pk=None, request=None, display_nam
         try:
             # TODO This could be added onto with eager on the queryset and the embedded fields of the api
             if isinstance(query, dict):
-                obj = model_cls.objects.get(**query) if not select_for_update else model_cls.objects.filter(**query).select_for_update().get()
+                obj = model_cls.objects.get(**query) if not select_for_update else model_cls.objects.filter(**query).select_for_update(of=('self',)).get()
             else:
-                obj = model_cls.objects.get(query) if not select_for_update else model_cls.objects.filter(query).select_for_update().get()
+                obj = model_cls.objects.get(query) if not select_for_update else model_cls.objects.filter(query).select_for_update(of=('self',)).get()
         except ObjectDoesNotExist:
             raise NotFound
 
