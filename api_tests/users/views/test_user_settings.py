@@ -3,6 +3,7 @@ import pytest
 
 from api.base.settings.defaults import API_BASE
 from api.base.utils import hashids
+from api.users.serializers import get_unconfirmed_email_id
 from osf_tests.factories import (
     AuthUserFactory,
     ProjectFactory,
@@ -286,7 +287,7 @@ class TestUserEmailsList:
         res = app.get(url, auth=user_one.auth)
         assert res.status_code == 200
         assert unconfirmed in [result['attributes']['email_address'] for result in res.json['data']]
-        assert old_token in [result['id'] for result in res.json['data']]
+        assert get_unconfirmed_email_id(old_token) in [result['id'] for result in res.json['data']]
 
         # add again, get a new token
         new_token = user_one.add_unconfirmed_email(unconfirmed)
@@ -295,8 +296,32 @@ class TestUserEmailsList:
         assert res.status_code == 200
 
         returned_ids = [result['id'] for result in res.json['data']]
-        assert new_token in returned_ids
-        assert old_token not in returned_ids
+        assert get_unconfirmed_email_id(new_token) in returned_ids
+        assert get_unconfirmed_email_id(old_token) not in returned_ids
+
+    @mock.patch('api.users.serializers.send_confirm_email_async')
+    def test_confirmation_token_not_exposed(self, mock_send_confirm_mail, app, url, payload, user_one, user_two):
+        # add an email that already belongs to another user, i.e. a merge request
+        payload['data']['attributes']['email_address'] = user_two.username
+        res = app.post_json_api(url, payload, auth=user_one.auth)
+        assert res.status_code == 201
+        user_one.reload()
+        token = next(
+            key for key, value in user_one.email_verifications.items() if value['email'] == user_two.username
+        )
+        assert res.json['data']['id'] == get_unconfirmed_email_id(token)
+        assert res.json['data']['attributes']['is_merge'] is True
+        assert token not in res.text
+
+        res = app.get(url, auth=user_one.auth)
+        assert res.status_code == 200
+        assert get_unconfirmed_email_id(token) in [result['id'] for result in res.json['data']]
+        assert token not in res.text
+
+        detail_url = f'{url}{get_unconfirmed_email_id(token)}/'
+        res = app.get(detail_url, auth=user_one.auth)
+        assert res.status_code == 200
+        assert token not in res.text
 
     @mock.patch('api.base.throttling.BaseThrottle.allow_request')
     def test_filter_by_attributes(self, mock_throttle, app, url, user_one):
@@ -365,7 +390,7 @@ class TestUserEmailDetail:
 
     @pytest.fixture()
     def unconfirmed_url(self, user_one, unconfirmed_token):
-        return f'/{API_BASE}users/{user_one._id}/settings/emails/{unconfirmed_token}/'
+        return f'/{API_BASE}users/{user_one._id}/settings/emails/{get_unconfirmed_email_id(unconfirmed_token)}/'
 
     @pytest.fixture()
     def payload(self):
@@ -428,7 +453,7 @@ class TestUserEmailDetail:
         # is_merge field
         token = user_one.add_unconfirmed_email(user_two.username)
         user_one.save()
-        url = f'/{API_BASE}users/{user_one._id}/settings/emails/{token}/'
+        url = f'/{API_BASE}users/{user_one._id}/settings/emails/{get_unconfirmed_email_id(token)}/'
         res_merge = app.get(url, auth=user_one.auth)
         assert res_merge.json['data']['attributes']['is_merge'] is True
         assert res_unconfirmed.json['data']['attributes']['is_merge'] is False
@@ -438,16 +463,16 @@ class TestUserEmailDetail:
                                                     unconfirmed_token, unconfirmed_url):
         res = app.get(unconfirmed_url, auth=user_one.auth)
         assert res.status_code == 200
-        assert res.json['data']['id'] == unconfirmed_token
+        assert res.json['data']['id'] == get_unconfirmed_email_id(unconfirmed_token)
 
         # add the same unconfirmed email again, refreshing the token
         second_token = user_one.add_unconfirmed_email(unconfirmed_address)
         user_one.save()
         assert unconfirmed_token != second_token
-        second_token_url = f'/{API_BASE}users/{user_one._id}/settings/emails/{second_token}/'
+        second_token_url = f'/{API_BASE}users/{user_one._id}/settings/emails/{get_unconfirmed_email_id(second_token)}/'
         res = app.get(second_token_url, auth=user_one.auth)
         assert res.status_code == 200
-        assert res.json['data']['id'] == second_token
+        assert res.json['data']['id'] == get_unconfirmed_email_id(second_token)
 
         # make sure the old route no longer resolves
         res = app.get(unconfirmed_url, auth=user_one.auth, expect_errors=True)
@@ -565,7 +590,7 @@ class TestUserEmailDetail:
         payload['data']['attributes'] = {'verified': True}
         token = user_one.add_unconfirmed_email(user_two.username)
         user_one.save()
-        url = f'/{API_BASE}users/{user_one._id}/settings/emails/{token}/'
+        url = f'/{API_BASE}users/{user_one._id}/settings/emails/{get_unconfirmed_email_id(token)}/'
 
         # test unconfirmed merge attempt fails
         res = app.patch_json_api(url, payload, auth=user_one.auth, expect_errors=True)
@@ -580,6 +605,23 @@ class TestUserEmailDetail:
         assert res.json['data']['attributes']['verified'] is True
         assert res.json['data']['attributes']['confirmed'] is True
         assert res.json['data']['attributes']['is_merge'] is False
+        user_two.reload()
+        assert user_two.merged_by == user_one
+
+    def test_raw_token_is_not_a_valid_email_id(self, app, user_one, user_two, payload):
+        token = user_one.add_unconfirmed_email(user_two.username)
+        user_one.email_verifications[token]['confirmed'] = True
+        user_one.save()
+        raw_token_url = f'/{API_BASE}users/{user_one._id}/settings/emails/{token}/'
+
+        res = app.get(raw_token_url, auth=user_one.auth, expect_errors=True)
+        assert res.status_code == 404
+
+        payload['data']['attributes'] = {'verified': True}
+        res = app.patch_json_api(raw_token_url, payload, auth=user_one.auth, expect_errors=True)
+        assert res.status_code == 404
+        user_two.reload()
+        assert user_two.merged_by is None
 
     def test_updating_verified_for_merge_contributor_without_permission_group(self, app, user_one, user_two, payload):
         """Regression: merging used to fail with `ValueError: None is not in list` (HTTP 500)
@@ -593,7 +635,7 @@ class TestUserEmailDetail:
         token = user_one.add_unconfirmed_email(user_two.username)
         user_one.email_verifications[token]['confirmed'] = True
         user_one.save()
-        url = f'/{API_BASE}users/{user_one._id}/settings/emails/{token}/'
+        url = f'/{API_BASE}users/{user_one._id}/settings/emails/{get_unconfirmed_email_id(token)}/'
 
         res = app.patch_json_api(url, payload, auth=user_one.auth, expect_errors=True)
 

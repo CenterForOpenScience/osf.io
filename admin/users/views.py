@@ -18,6 +18,7 @@ from django.core.exceptions import ValidationError
 
 from osf.exceptions import UserStateError
 from osf.models.base import Guid
+from osf.models.registrations import DraftRegistration
 from osf.models.user import OSFUser
 from osf.models.spam import SpamStatus
 from osf.models.notification_type import NotificationTypeEnum
@@ -603,8 +604,16 @@ class GetUserClaimLinks(GetUserLink):
 
         for guid, value in user.unclaimed_records.items():
             obj = Guid.load(guid)
+            if obj:
+                claimed_on = f'{obj.content_type.model} {obj._id}'
+            else:
+                # Draft registrations have no guid; completed or deleted drafts can't be claimed
+                draft = DraftRegistration.load_active(guid)
+                if not draft:
+                    continue
+                claimed_on = f'draft registration {draft._id}'
             url = f'{DOMAIN}legacy/user/{user._id}/{guid}/claim/?token={value["token"]}'
-            links.append(f'Claim URL for {obj.content_type.model} {obj._id}: {url}')
+            links.append(f'Claim URL for {claimed_on}: {url}')
 
         return links or ['User currently has no active unclaimed records for any nodes.']
 

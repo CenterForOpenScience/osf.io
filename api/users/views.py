@@ -61,6 +61,8 @@ from api.users.serializers import (
     UserSerializer,
     UserEmail,
     UserEmailsSerializer,
+    get_email_verification_token,
+    get_unconfirmed_email_id,
     UserNodeSerializer,
     UserSettingsSerializer,
     UserSettingsUpdateSerializer,
@@ -93,6 +95,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import APIException, NotAuthenticated, NotFound, ValidationError, Throttled
 from osf.models import (
     Contributor,
+    DraftRegistration,
     ExternalAccount,
     Guid,
     GuidVersionsThrough,
@@ -1115,6 +1118,9 @@ class ClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
 
         record_referent, _ = Guid.load_referent(record_id)
         if not record_referent:
+            # Draft registrations have no guid
+            record_referent = DraftRegistration.load_active(record_id)
+        if not record_referent:
             raise NotFound('Unable to find specified record.')
 
         try:
@@ -1213,9 +1219,12 @@ class ConfirmClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
         user.verification_key = generate_verification_key()
         user.save()
         provider = PreprintProvider.load(guid)
+        draft_registration = DraftRegistration.load_active(guid)
         redirect_url = None
         if provider:
             redirect_url = api_v2_url('auth_login', next=provider.landing_url, _absolute=True)
+        elif draft_registration:
+            redirect_url = draft_registration.absolute_url
         else:
             # Add related claimed tags to user
             _add_related_claimed_tag_to_user(guid, user)
@@ -1417,7 +1426,7 @@ class UserEmailsList(JSONAPIBaseView, generics.ListAPIView, generics.CreateAPIVi
         for token, detail in email_verifications.items():
             is_merge = Email.objects.filter(address=detail['email']).exists()
             serialized_unconfirmed_email = UserEmail(
-                email_id=token,
+                email_id=get_unconfirmed_email_id(token),
                 address=detail['email'],
                 confirmed=detail['confirmed'],
                 verified=False,
@@ -1453,6 +1462,7 @@ class UserEmailsDetail(JSONAPIBaseView, generics.RetrieveUpdateDestroyAPIView, U
         email_id = self.kwargs['email_id']
         user = self.get_user()
         email = None
+        token = None
 
         # check to see if it's a confirmed email with hashed id
         decoded_id = hashids.decode(email_id)
@@ -1468,17 +1478,16 @@ class UserEmailsDetail(JSONAPIBaseView, generics.RetrieveUpdateDestroyAPIView, U
                 verified = True
                 is_merge = False
 
-        # check to see if it's an unconfirmed email with a token
+        # check to see if it's an unconfirmed email with a hashed token
         elif user.unconfirmed_emails:
-            try:
-                email = user.email_verifications[email_id]
+            token = get_email_verification_token(user, email_id)
+            if token:
+                email = user.email_verifications[token]
                 address = email['email']
                 confirmed = email['confirmed']
                 verified = False
                 primary = False
                 is_merge = Email.objects.filter(address=address).exists()
-            except KeyError:
-                email = None
 
         if not email:
             raise NotFound
@@ -1491,14 +1500,22 @@ class UserEmailsDetail(JSONAPIBaseView, generics.RetrieveUpdateDestroyAPIView, U
                     user.email_last_sent = timezone.now()
                     user.save()
 
-        return UserEmail(email_id=email_id, address=address, confirmed=confirmed, verified=verified, primary=primary, is_merge=is_merge)
+        return UserEmail(
+            email_id=email_id,
+            address=address,
+            confirmed=confirmed,
+            verified=verified,
+            primary=primary,
+            is_merge=is_merge,
+            token=token,
+        )
 
     def get(self, request, *args, **kwargs):
         response = super().get(request, *args, **kwargs)
         if is_truthy(self.request.query_params.get('resend_confirmation')):
             user = self.get_user()
             email_id = kwargs.get('email_id')
-            if user.unconfirmed_emails and user.email_verifications.get(email_id):
+            if user.unconfirmed_emails and get_email_verification_token(user, email_id):
                 response.status = response.status_code = status.HTTP_202_ACCEPTED
         return response
 
