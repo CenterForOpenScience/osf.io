@@ -13,6 +13,7 @@ from .admin_log_entry import AdminLogEntry
 from .admin_profile import AdminProfile
 from .analytics import UserActivityCounter, PageCounter
 from .download_event import DownloadEvent
+from .failed_login import FailedLogin
 from .archive import ArchiveJob, ArchiveTarget
 from .banner import ScheduledBanner
 from .base import (

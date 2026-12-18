@@ -2,6 +2,36 @@
 
 We follow the CalVer (https://calver.org/) versioning scheme: YY.MINOR.MICRO.
 
+26.29.0 (2026-12-17)
+====================
+
+- PB&S Release: PBS-26-24
+- Disable resource type editing on registrations
+- Rewrite GUID references in logs when a GUID is reassigned
+- Add admin login rate limit
+- Prevent concurrent generate_sitemap runs
+- Refactor admin group handling to use dedicated functions
+- Fix claiming unregistered contributors of draft registrations
+- Fix registration submission deadlock
+- Add acceptable use confirmation to draft registration process
+- Refactor CSRF and session cookie settings for consistency
+- Fix pagination in spam lists and remove unflag modal from template
+
+26.28.3 (2026-12-15)
+=====================
+
+- Fix confirmation workflow
+
+26.28.2 (2026-12-04)
+====================
+
+- Fix registration contributors list permissions for embargoed registrations
+
+26.28.1 (2026-12-02)
+====================
+
+- Remove unnecessary sentry logs for preprint versioned guid
+
 26.28.0 (2026-12-01)
 ====================
 

@@ -225,6 +225,13 @@ class Registration(AbstractNode):
         return schema._id if schema else None
 
     @property
+    def resource_type_general(self):
+        """DataCite resourceTypeGeneral of the registration. Users can't change it."""
+        if self.provider and self.provider._id == 'dataarchive':
+            return 'Dataset'
+        return 'StudyRegistration'
+
+    @property
     def is_registration(self):
         """For v1 compat."""
         return True
@@ -1022,6 +1029,7 @@ class DraftRegistrationLog(ObjectIDMixin, BaseModel):
     user = models.ForeignKey('OSFUser', db_index=True, null=True, blank=True, on_delete=models.CASCADE)
     params = DateTimeAwareJSONField(default=dict)
 
+    ACCEPTABLE_USE_CONFIRMED = 'acceptable_use_confirmed'
     SUBMITTED = 'submitted'
     REGISTERED = 'registered'
     APPROVED = 'approved'
@@ -1215,6 +1223,20 @@ class DraftRegistration(ObjectIDMixin, RegistrationResponseMixin, DirtyFieldsMix
             # Rejected by a moderator
             return False
         return True
+
+    @classmethod
+    def load_active(cls, draft_id):
+        """
+        Load a draft registration by `_id` if it can still be worked on: neither it nor its project is deleted
+        and it has no active registration, the same rules as `OSFUser.draft_registrations_active`.
+        Return None otherwise.
+        """
+        draft = cls.load(draft_id)
+        if not draft or draft.deleted or draft.has_active_registration:
+            return None
+        if draft.branched_from and draft.branched_from.deleted:
+            return None
+        return draft
 
     @property
     def url(self):

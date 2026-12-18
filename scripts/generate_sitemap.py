@@ -20,6 +20,7 @@ from framework.celery_tasks import app as celery_app
 from django.db.models import Q, F, OuterRef, Subquery
 from osf.models import OSFUser, AbstractNode, Preprint, PreprintProvider
 from osf.models.spam import SpamStatus
+from osf.utils.locks import advisory_lock
 from osf.utils.workflows import DefaultStates
 from scripts import utils as script_utils
 from website import settings
@@ -263,12 +264,17 @@ class Sitemap:
         else:
             print('No errors')
 
-@celery_app.task(name='scripts.generate_sitemap')
+@celery_app.task(name='scripts.generate_sitemap', acks_late=False)
 def main():
-    init_app(routes=False)  # Sets the storage backends on all models
-    sitemap = Sitemap()
-    sitemap.generate()
-    sitemap.cleanup()
+    with advisory_lock('scripts.generate_sitemap') as acquired:
+        if not acquired:
+            logger.warning('generate_sitemap is already running, skipping')
+            sentry.log_message('generate_sitemap skipped: another run is in progress')
+            return
+        init_app(routes=False)  # Sets the storage backends on all models
+        sitemap = Sitemap()
+        sitemap.generate()
+        sitemap.cleanup()
 
 if __name__ == '__main__':
     init_app(set_backends=True, routes=False)
