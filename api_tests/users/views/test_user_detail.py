@@ -504,7 +504,6 @@ class TestUserUpdate:
                     'social': {
                         'github': ['http://github.com/even_newer_github/'],
                         'scholar': 'http://scholar.google.com/citations?user=newScholar',
-                        'profileWebsites': ['http://www.newpersonalwebsite.com'],
                         'twitter': ['http://twitter.com/newtwitter'],
                         'linkedIn': ['https://www.linkedin.com/newLinkedIn'],
                         'impactStory': 'https://impactstory.org/newImpactStory',
@@ -835,7 +834,7 @@ class TestUserUpdate:
         assert user_one.fullname != data_new_user_one['data']['attributes']['full_name']
 
     #   test_update_user_social_with_invalid_value
-        """update the social key which is not profileWebsites with more than one value should throw an error"""
+        # GitHub only accepts one account.
         original_github = user_one.social['github']
         res = app.patch_json_api(url_user_one, {
             'data': {
@@ -921,10 +920,10 @@ class TestUserUpdate:
         assert user_one.social['github'] == ['even_newer_github']
 
     def test_patch_all_social_fields(self, app, user_one, url_user_one, mock_spam_head_request):
+        existing_websites = user_one.social['profileWebsites']
         social_payload = {
             'github': ['the_coolest_coder'],
             'scholar': 'neat',
-            'profileWebsites': ['http://yeah.com', 'http://cool.com'],
             'baiduScholar': 'ok',
             'twitter': ['tweetmaster'],
             'linkedIn': ['networkingmaster'],
@@ -970,8 +969,29 @@ class TestUserUpdate:
         }, auth=user_one.auth)
 
         user_one.reload()
-        for key, value in res.json['data']['attributes']['social'].items():
-            assert user_one.social[key] == value == social_payload[key]
+        expected_social = {**social_payload, 'profileWebsites': existing_websites}
+        assert res.json['data']['attributes']['social'] == user_one.social == expected_social
+
+    @pytest.mark.parametrize('method', ['patch_json_api', 'put_json_api'])
+    @pytest.mark.parametrize('websites', [[], ['https://example.org/new']])
+    def test_profile_website_writes_are_rejected(self, app, user_one, user_two, method, websites):
+        for user in (user_one, user_two):
+            original_social = user.social.copy()
+            res = getattr(app, method)(f'/v2/users/{user._id}/', {
+                'data': {
+                    'id': user._id,
+                    'type': 'users',
+                    'attributes': {
+                        'full_name': user.fullname,
+                        'social': {'profileWebsites': websites, 'github': ['newgithub']},
+                    },
+                },
+            }, auth=user.auth, expect_errors=True)
+
+            user.reload()
+            assert res.status_code == 400
+            assert 'profileWebsites' in res.json['errors'][0]['detail']
+            assert user.social == original_social
 
     def test_partial_patch_user_logged_in_no_social_fields(
             self, app, user_one, url_user_one):
@@ -1036,6 +1056,7 @@ class TestUserUpdate:
 
     def test_put_user_logged_in(self, app, user_one, data_new_user_one, url_user_one):
         # Logged in user updates their user information via put
+        existing_websites = user_one.social['profileWebsites']
         res = app.put_json_api(
             url_user_one,
             data_new_user_one,
@@ -1048,7 +1069,7 @@ class TestUserUpdate:
         assert res.json['data']['attributes']['suffix'] == data_new_user_one['data']['attributes']['suffix']
         social = res.json['data']['attributes']['social']
         assert 'even_newer_github' in social['github'][0]
-        assert 'http://www.newpersonalwebsite.com' in social['profileWebsites'][0]
+        assert social['profileWebsites'] == existing_websites
         assert 'newtwitter' in social['twitter'][0]
         assert 'newLinkedIn' in social['linkedIn'][0]
         assert 'newImpactStory' in social['impactStory']
@@ -1060,7 +1081,7 @@ class TestUserUpdate:
         assert user_one.family_name == data_new_user_one['data']['attributes']['family_name']
         assert user_one.suffix == data_new_user_one['data']['attributes']['suffix']
         assert 'even_newer_github' in social['github'][0]
-        assert 'http://www.newpersonalwebsite.com' in social['profileWebsites'][0]
+        assert user_one.social['profileWebsites'] == existing_websites
         assert 'newtwitter' in social['twitter'][0]
         assert 'newLinkedIn' in social['linkedIn'][0]
         assert 'newImpactStory' in social['impactStory']

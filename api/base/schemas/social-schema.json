@@ -45,13 +45,6 @@
       "description": "The google scholar ID for the given user",
       "type": "string"
     },
-    "profileWebsites": {
-      "description": "The profileWebsites for the given user",
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
     "linkedIn": {
       "description": "The linkedIn for the given user",
       "type": "array",
