@@ -19,7 +19,7 @@ def get_object_by_url[T: Model](url: str, model: type[T]) -> T | None:
         log_message(f"Could not find {model.__name__} with id={match['id']}", skip_session=True)
         return None
 
-@app.task(max_retries=5, name='osf.tasks.log_gv_addon', default_retry_delay=10)
+@app.task(name='osf.tasks.log_gv_addon')
 def log_gv_addon(node_url: str, action: str, user_url: str, addon: str):
     from osf.models import NodeLog, OSFUser, Node
 

@@ -87,6 +87,9 @@ class CeleryConfig(defaults.CeleryConfig):
     # Default RabbitMQ backend
     # result_backend = 'amqp://'
 
+    # Uncomment in local.py to record STARTED for result-enabled tasks during worker testing.
+    # task_track_started = True
+
 
 USE_CDN_FOR_CLIENT_LIBS = False
 

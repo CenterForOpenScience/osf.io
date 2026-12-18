@@ -21,7 +21,7 @@ _CONTINUE_AFTER_ERRORS = (
     PostgresOperationalError,
 )
 
-@celery_app.task()
+@celery_app.task(ignore_result=False)
 def monthly_reporters_go(yearmonth: str = '', reporter_key: str = ''):
     _yearmonth = (
         YearMonth.from_str(yearmonth)

@@ -124,7 +124,7 @@ def main(send_email=False):
         logger.info('No offending projects or users found')
 
 
-@celery_app.task(name='scripts.osfstorage.usage_audit')
+@celery_app.task(name='scripts.osfstorage.usage_audit', ignore_result=False)
 def run_main(send_mail=False, white_list=None):
     scripts_utils.add_file_logger(logger, __file__)
     if white_list:

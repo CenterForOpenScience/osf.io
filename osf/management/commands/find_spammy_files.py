@@ -13,7 +13,7 @@ from osf.models import NotificationTypeEnum
 logger = logging.getLogger(__name__)
 
 
-@app.task(name='osf.management.commands.find_spammy_files')
+@app.task(name='osf.management.commands.find_spammy_files', ignore_result=False)
 def find_spammy_files(sniff_r=None, n=None, t=None, to_addrs=None):
     if not sniff_r:
         raise RuntimeError('Require arg sniff_r not found')

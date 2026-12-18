@@ -76,7 +76,7 @@ def get_bannable_urls(instance):
 
 
 # this task is not runnable with celery as instance is not json serializable
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def ban_url(instance):
     # TODO: Refactor; Pull url generation into postcommit_task handling so we only ban urls once per request
     timeout = 0.3  # 300ms timeout for bans
@@ -113,7 +113,7 @@ def ban_url(instance):
                     )
 
 
-@app.task(max_retries=5, default_retry_delay=10)
+@app.task
 def update_storage_usage_cache(target_id, target_guid, per_page=_DEFAULT_FILEVERSION_PAGE_SIZE):
     if not settings.ENABLE_STORAGE_USAGE_CACHE:
         return

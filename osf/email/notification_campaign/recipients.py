@@ -108,7 +108,7 @@ def build_campaign_filter_query(filters):
     return query
 
 
-@celery_app.task(name='email.create_campaign_recipients')
+@celery_app.task(name='email.create_campaign_recipients', ignore_result=False)
 def create_campaign_recipients(filters=None, campaign_id=None):
     recipients_creation_started_at = timezone.now()
     message = (f'[Notification Campaign #{campaign_id}] INFO: '

@@ -153,7 +153,7 @@ def record_download(**kwargs):
     enqueue_postcommit_task(write_download_event, (), kwargs, celery=True)
 
 
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def write_download_event(
     download_type,
     resource_guid='',

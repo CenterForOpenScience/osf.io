@@ -9,7 +9,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(ignore_results=True)
+@celery_app.task(ignore_result=True)
 def update_submissions_status_async(ids):
     client = ChronosClient()
     ChronosSubmission = apps.get_model('osf.ChronosSubmission')

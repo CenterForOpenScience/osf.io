@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_RETENTION_WINDOW_DAYS = 30
 
 
-@celery_app.task(name='osf.management.commands.delete_old_failed_logins')
+@celery_app.task(name='osf.management.commands.delete_old_failed_logins', ignore_result=False)
 def delete_old_failed_logins(days=DEFAULT_RETENTION_WINDOW_DAYS, dry_run=False):
     """Delete the failed logins recorded more than ``days`` days ago"""
     cutoff = timezone.now() - datetime.timedelta(days=days)

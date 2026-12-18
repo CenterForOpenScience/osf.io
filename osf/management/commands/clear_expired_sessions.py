@@ -14,7 +14,7 @@ SessionStore = import_module(django_conf_settings.SESSION_ENGINE).SessionStore
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(name='osf.management.commands.clear_expired_sessions')
+@celery_app.task(name='osf.management.commands.clear_expired_sessions', ignore_result=False)
 def clear_expired_sessions(dry_run=False):
     current_time = timezone.now()
     old_session_maps = UserSessionMap.objects.filter(expire_date__lt=current_time)

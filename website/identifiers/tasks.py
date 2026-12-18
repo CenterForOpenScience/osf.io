@@ -29,7 +29,7 @@ def task__update_doi_metadata_on_change(self, target_guid):
         target_object.request_identifier_update(category='doi')
 
 @queued_task
-@celery_app.task(ignore_results=True)
+@celery_app.task(ignore_result=True)
 def update_doi_metadata_on_change(target_guid):
     task__update_doi_metadata_on_change(target_guid)
 
@@ -72,7 +72,7 @@ def task__update_verified_links(self, target_guid):
 
 
 @queued_task
-@celery_app.task(ignore_results=True)
+@celery_app.task(ignore_result=True)
 def update_verified_links(target_guid):
     # TODO: log sentry if fails after max retry
     task__update_verified_links(target_guid)
