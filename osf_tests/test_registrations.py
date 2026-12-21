@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from framework.auth.core import Auth
 from framework.exceptions import PermissionsError
-from osf.exceptions import NodeStateError
+from osf.external.gravy_valet.exceptions import GVException
 from osf.models import Node, Registration, Sanction, RegistrationSchema, NodeLog, GuidMetadataRecord
 from addons.wiki.models import WikiPage
 from osf.utils.permissions import ADMIN
@@ -384,27 +384,73 @@ class TestRegisterNode:
             registration.set_privacy(Node.PUBLIC, auth=auth)
         assert registration.is_public
 
-    def test_registration_cannot_become_public_when_doi_creation_fails(self, registration, auth):
-        registration.is_public = False
-        existing_doi = registration.get_identifier('doi')
-        if existing_doi:
-            existing_doi.delete()
-        registration.save()
-
+    def test_registration_becomes_public_when_doi_creation_fails(self, registration, auth):
         assert registration.get_identifier_value('doi') is None
 
-        with mock.patch.object(registration, 'get_doi_client') as mock_get_client:
-            mock_client = mock.Mock()
-            mock_client.create_identifier.side_effect = Exception('DataCite API unavailable')
-            mock_get_client.return_value = mock_client
+        client = mock.Mock()
+        client.create_identifier.side_effect = ConnectionError('DataCite API unavailable')
+        with mock.patch.object(registration, 'get_doi_client', return_value=client), capture_notifications():
+            assert registration.set_privacy(Node.PUBLIC, auth=auth, log=False) is True
 
-            with pytest.raises(NodeStateError) as exc_info:
-                registration.set_privacy(Node.PUBLIC, auth=auth, log=False)
+        registration.refresh_from_db()
+        assert registration.is_public
+        assert registration.get_identifier_value('doi') is None
+        assert Registration.find_doi_backlog().filter(pk=registration.pk).exists()
+        client.create_identifier.assert_called_once_with(registration, 'doi')
 
-            assert f'Unable to make registration {registration._id} public: DOI creation failed' in str(exc_info.value)
-            assert registration.is_public is False
+    def test_approval_publishes_registration_when_component_doi_creation_fails(self, project):
+        factories.NodeFactory(parent=project, creator=project.creator)
+        with mock_archive(project) as registration:
+            component = registration._nodes.get()
+            approval = registration.registration_approval
+            with mock.patch.object(Registration, 'request_identifier', side_effect=[
+                {'doi': '10.1234/registration'}, GVException('Verified links unavailable'),
+            ]) as request_identifier:
+                approval.approve(user=project.creator, token=approval.token_for_user(project.creator, 'approval'))
 
-            mock_client.create_identifier.assert_called_once()
+        registration.refresh_from_db()
+        component.refresh_from_db()
+        assert registration.is_registration_approved
+        assert registration.is_public
+        assert registration.get_identifier_value('doi') == '10.1234/registration'
+        assert component.is_public
+        assert component.get_identifier_value('doi') is None
+        assert request_identifier.call_count == 2
+        backlog = Registration.find_doi_backlog().filter(pk__in=[registration.pk, component.pk])
+        assert list(backlog) == [component]
+
+    @pytest.mark.parametrize('system', [False, True], ids=['user-tag', 'system-tag'])
+    def test_qatest_registration_becomes_public_without_requesting_a_doi(self, registration, auth, system):
+        registration.add_tag('qatest', auth=auth, system=system)
+        with mock.patch.object(registration, 'request_identifier') as request_identifier, capture_notifications():
+            assert registration.set_privacy(Node.PUBLIC, auth=auth, log=False) is True
+
+        request_identifier.assert_not_called()
+        registration.refresh_from_db()
+        assert registration.is_public
+        assert not Registration.find_doi_backlog().filter(pk=registration.pk).exists()
+
+    def test_doi_backlog_excludes_private_deleted_and_withdrawn_registrations(self, registration):
+        backlog = Registration.find_doi_backlog().filter(pk=registration.pk)
+        assert not backlog.exists()
+
+        Registration.objects.filter(pk=registration.pk).update(is_public=True, is_deleted=True)
+        assert not backlog.exists()
+
+        Registration.objects.filter(pk=registration.pk).update(
+            is_deleted=False, moderation_state=RegistrationModerationStates.WITHDRAWN.db_name,
+        )
+        assert not backlog.exists()
+
+    @pytest.mark.parametrize('category', ['doi', 'legacy_doi'])
+    def test_doi_backlog_excludes_registrations_with_active_dois(self, registration, category):
+        Registration.objects.filter(pk=registration.pk).update(is_public=True)
+        registration.set_identifier_value(category, '10.1234/registration')
+        backlog = Registration.find_doi_backlog().filter(pk=registration.pk)
+        assert not backlog.exists()
+
+        registration.get_identifier(category).remove()
+        assert backlog.exists()
 
     @mock.patch('osf.models.node.update_doi_metadata_on_change')
     def test_registration_becomes_public_even_when_doi_metadata_update_fails(self, mock_update_doi, registration, auth):
