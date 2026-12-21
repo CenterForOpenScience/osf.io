@@ -32,11 +32,6 @@ class OwnCloudAddonAppConfig(BaseAddonAppConfig):
     actions = ()
 
     @property
-    def routes(self):
-        from .routes import api_routes
-        return [api_routes]
-
-    @property
     def user_settings(self):
         return self.get_model('UserSettings')
 
