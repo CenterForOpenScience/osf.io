@@ -7,34 +7,6 @@
 
         <form role="form" data-bind="submit: submit">
 
-            <label>Your websites</label>
-            <div data-bind="sortable: {
-                        data: profileWebsites,
-                        options: {
-                            handle: '.sort-handle',
-                            containment: '#containDrag'
-                        }
-                    }">
-
-                <div>
-                    <div class="sort-handle">
-                        <i title="Click to remove" class="btn text-danger pull-right  fa fa-times fa" data-bind="click: $parent.removeWebsite"></i>
-                        <div class="input-group" >
-                            <span class="input-group-addon"><i title="Drag to reorder"  class="fa fa-bars"></i></span>
-                            <input type="url" class="form-control" data-bind="value: $parent.profileWebsites()[$index()]" placeholder="http://yourwebsite.com"/  aria-label="personal website input" >
-                        </div>
-                    </div>
-                    <div class="form-group" data-bind="visible: $index() != ($parent.profileWebsites().length - 1)">
-                    </div>
-                </div>
-            </div>
-            <div data-bind="ifnot: hasValidWebsites" class="text-danger">Please enter a valid website</div>
-            <div class="p-t-sm p-b-sm">
-                <a class="btn btn-default" data-bind="click: addWebsiteInput">
-                    Add website
-                </a>
-            </div>
-
             <div class="form-group">
                 <label>ResearcherID</label>
                 <div class="input-group">

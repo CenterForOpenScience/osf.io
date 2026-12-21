@@ -37,12 +37,16 @@ class TestUserProfile(OsfTestCase):
 
     def test_unserialize_social(self):
         url = api_url_for('unserialize_social')
+        existing_websites = ['http://frozen.pizza.com/reviews']
+        self.user.social['profileWebsites'] = existing_websites
+
         payload = {
-            'profileWebsites': ['http://frozen.pizza.com/reviews'],
             'twitter': 'howtopizza',
             'github': 'frozenpizzacode',
         }
         with mock.patch.object(spam_tasks.requests, 'head'):
+            self.user.save()
+            domain = NotableDomain.objects.get(domain='frozen.pizza.com')
             resp = self.app.put(
                 url,
                 json=payload,
@@ -50,12 +54,12 @@ class TestUserProfile(OsfTestCase):
             )
 
         self.user.reload()
+        assert resp.status_code == 200
         for key, value in payload.items():
             assert self.user.social[key] == value
         assert self.user.social['researcherId'] is None
-
-        assert NotableDomain.objects.all()
-        assert NotableDomain.objects.get(domain='frozen.pizza.com')
+        assert self.user.social['profileWebsites'] == existing_websites
+        assert NotableDomain.objects.filter(pk=domain.pk).exists()
 
     # Regression test for help-desk ticket
     def test_making_email_primary_is_not_case_sensitive(self):
@@ -72,22 +76,27 @@ class TestUserProfile(OsfTestCase):
         )
         assert res.status_code == 200
 
-    def test_unserialize_social_validation_failure(self):
-        url = api_url_for('unserialize_social')
-        # profileWebsites URL is invalid
-        payload = {
-            'profileWebsites': ['http://goodurl.com', 'http://invalidurl'],
-            'twitter': 'howtopizza',
-            'github': 'frozenpizzacode',
-        }
-        res = self.app.put(
-            url,
-            json=payload,
-            auth=self.user.auth,
+    def test_unserialize_social_rejects_profile_website_writes(self):
+        existing_websites = ['https://example.org/first', 'https://example.org/second']
+        self.user.social['profileWebsites'] = existing_websites
+        with mock.patch.object(spam_tasks.requests, 'head'):
+            self.user.save()
+        spam_data = self.user.spam_data.copy()
+        url = api_url_for('unserialize_social', uid=self.user._id)
 
-        )
-        assert res.status_code == 400
-        assert res.json['message_long'] == 'Invalid personal URL.'
+        for websites in ([], ['https://example.org/new'], existing_websites[::-1]):
+            with self.subTest(websites=websites):
+                res = self.app.put(
+                    url,
+                    json={'profileWebsites': websites, 'github': 'frozenpizzacode'},
+                    auth=self.user.auth,
+                )
+                self.user.reload()
+                assert res.status_code == 400
+                assert res.json['message_long'] == 'Personal website links are read-only.'
+                assert self.user.social['profileWebsites'] == existing_websites
+                assert self.user.spam_data == spam_data
+                assert 'github' not in self.user.social
 
     def test_serialize_social_editable(self):
         self.user.social['twitter'] = 'howtopizza'

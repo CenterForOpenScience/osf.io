@@ -11,37 +11,6 @@ var $osf = require('./osfHelpers');
 var koHelpers = require('./koHelpers');
 require('js/objectCreateShim');
 
-// Adapted from Django URLValidator
-function urlRegex() {
-    var ul = '\\u00a1-\\uffff'; // unicode character range
-    // IP patterns
-    var ipv4_re = '(?:25[0-5]|2[0-4]\\d|[0-1]?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|[0-1]?\\d?\\d)){3}';
-    var ipv6_re = '\\[[0-9a-f:\\.]+\\]';  // (simple regex, validated later)
-
-    // Host patterns
-    var hostname_re = '[a-z' + ul + '0-9](?:[a-z' + ul + '0-9-]{0,61}[a-z' + ul + '0-9])?';
-    // Max length for domain name labels is 63 characters per RFC 1034 sec. 3.1
-    var domain_re = '(?:\\.(?!-)[a-z' + ul + '0-9-]{0,62}[a-z' + ul + '0-9])*';
-    var tld_re = (
-        '\\.' +                               // dot
-        '(?!-)' +                             // can't start with a dash
-        '(?:xn--[a-z0-9]{1,59}' +             // punycode labels (first for an eager regex match)
-        '|[a-z' + ul + '-]{1,62}' +           // or domain label
-        '[a-z' + ul + '])' +                  // can't end with a dash
-        '\\.?');                              // may have a trailing dot
-    var host_re = '(' + hostname_re + domain_re + tld_re + '|localhost)';
-
-    var regex = (
-        '^(?:[a-z0-9\\.\\-\\+]*):\\/\\/' +  // scheme is validated separately
-        '(?:\\S+(?::\\S*)?@)?' +  // user:pass authentication
-        '(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')' +
-        '(?::\\d{2,5})?' +  // port
-        '(?:[/?#][^\\s]*)?' +  // resource path
-        '$');
-
-    return new RegExp(regex, 'i');
-}
-
 var socialRules = {
     researcherId: /researcherid\.com\/rid\/([-\w]+)/i,
     scholar: /scholar\.google\.com\/citations\?user=(\w+)/i,
@@ -52,8 +21,7 @@ var socialRules = {
     researchGate: /researchgate\.net\/profile\/(\w+)/i,
     academia: /(\w+)\.academia\.edu\/(\w+)/i,
     baiduScholar: /xueshu\.baidu\.com\/scholarID\/(\w+)/i,
-    ssrn: /papers\.ssrn\.com\/sol3\/cf\_dev\/AbsByAuth\.cfm\?per\_id=(\w+)/i,
-    url: urlRegex()
+    ssrn: /papers\.ssrn\.com\/sol3\/cf\_dev\/AbsByAuth\.cfm\?per\_id=(\w+)/i
 };
 
 var cleanByRule = function(rule) {
@@ -558,46 +526,9 @@ var SocialViewModel = function(urls, modes, preventUnsaved) {
 
     self.addons = ko.observableArray();
 
-    self.profileWebsite = ko.observable('').extend({
-        ensureHttp: true
-    });
-
-    // Start with blank profileWebsite for new users without a profile.
-    self.profileWebsites = ko.observableArray([self.profileWebsite]);
-
+    self.profileWebsites = ko.observableArray();
     self.hasProfileWebsites = ko.pureComputed(function() {
-        //Check to see if any valid profileWebsites exist
-        var profileWebsites = ko.toJS(self.profileWebsites());
-        for (var i=0; i<profileWebsites.length; i++) {
-            if (profileWebsites[i]) {
-                return true;
-            }
-        }
-        return false;
-    });
-
-    function urlIsValid(value) {
-        // First validate the scheme
-        var schemes = ['http', 'https', 'ftp', 'ftps'];
-        if (value.indexOf('://') === -1) {
-            value = 'http://' + value;
-        }
-        var scheme = value.split('://')[0].toLowerCase();
-        if (schemes.indexOf(scheme) === -1) {
-            return false;
-        }
-        return socialRules.url.test(value);
-    }
-
-    self.hasValidWebsites = ko.pureComputed(function() {
-        //Check to see if there are bad profile websites
-        var profileWebsites = ko.toJS(self.profileWebsites());
-        for (var i=0; i<profileWebsites.length; i++) {
-            if (profileWebsites[i] && !urlIsValid(profileWebsites[i])) {
-                return false;
-            }
-        }
-        return true;
+        return self.profileWebsites().length > 0;
     });
 
     self.researcherId = extendLink(
@@ -647,7 +578,6 @@ var SocialViewModel = function(urls, modes, preventUnsaved) {
     );
 
     self.trackedProperties = [
-        self.profileWebsites,
         self.researcherId,
         self.twitter,
         self.scholar,
@@ -695,41 +625,6 @@ var SocialViewModel = function(urls, modes, preventUnsaved) {
         return false;
     });
 
-    self.addWebsiteInput = function() {
-        this.profileWebsites.push(ko.observable().extend({
-            ensureHttp: true
-        }));
-    };
-
-    self.removeWebsite = function(profileWebsite) {
-        var profileWebsites = ko.toJS(self.profileWebsites());
-            bootbox.confirm({
-                title: 'Remove website?',
-                message: 'Are you sure you want to remove this website from your profile?',
-                callback: function(confirmed) {
-                    if (confirmed) {
-                        var idx = profileWebsites.indexOf(profileWebsite);
-                        self.profileWebsites.splice(idx, 1);
-                        self.submit();
-                        self.changeMessage(
-                            'Website removed',
-                            'text-danger',
-                            5000
-                        );
-                        if (self.profileWebsites().length === 0) {
-                            self.addWebsiteInput();
-                        }
-                    }
-                },
-                buttons:{
-                    confirm:{
-                        label:'Remove',
-                        className:'btn-danger'
-                    }
-                }
-            });
-    };
-
     self.fetch();
 };
 SocialViewModel.prototype = Object.create(BaseViewModel.prototype);
@@ -739,6 +634,7 @@ var ARRAY_IN_DB_KEYS = ['twitter', 'linkedIn', 'github'];
 
 SocialViewModel.prototype.serialize = function() {
     var serializedData = ko.toJS(this);
+    delete serializedData.profileWebsites;
     // Do some extra work to store these as arrays in the DB
     ARRAY_IN_DB_KEYS.forEach(function(key) {
         var value = serializedData[key];
@@ -748,77 +644,31 @@ SocialViewModel.prototype.serialize = function() {
             serializedData[key] = [value];
         }
     });
-    var profileWebsites = serializedData.profileWebsites;
-    serializedData.profileWebsites = profileWebsites.filter(
-        function (value) {
-            return value;
-        }
-    );
     return serializedData;
 };
 
 SocialViewModel.prototype.unserialize = function(data) {
     var self = this;
-    var websiteValue = [];
     $.each(data || {}, function(key, value) {
         if (key === 'profileWebsites') {
-            value = value.map(function(website) {
-                return $osf.decodeText(website);
-            });
-        } else if ($.inArray(key, ARRAY_IN_DB_KEYS) !== -1) {
+            self.profileWebsites((value || []).filter(Boolean).map(function(website) {
+                return ko.observable($osf.decodeText(website)).extend({ensureHttp: true});
+            }));
+            return;
+        }
+        if ($.inArray(key, ARRAY_IN_DB_KEYS) !== -1) {
             value = $osf.decodeText(value[0]);
         } else {
             value = $osf.decodeText(value);
         }
 
-        if (ko.isObservable(self[key]) && key === 'profileWebsites') {
-            if (value && value.length === 0) {
-                value.push(ko.observable('').extend({
-                    ensureHttp: true
-                }));
-            }
-            for (var i = 0; i < value.length; i++) {
-                websiteValue[i] = ko.observable(value[i]).extend({
-                        ensureHttp: true
-                });
-            }
-            self[key](websiteValue);
-        }
-        else if (ko.isObservable(self[key])) {
+        if (ko.isObservable(self[key])) {
             self[key](value);
             // Ensure that validation errors are displayed
             self[key].notifySubscribers();
         }
     });
     return self;
-};
-
-SocialViewModel.prototype.submit = function() {
-    if (!this.hasValidWebsites()) {
-        this.changeMessage(
-            'Please update your website',
-            'text-danger',
-            5000
-        );
-    }
-    else if (this.hasValidProperty() && this.isValid()) {
-        var self = this;
-        this.saving(true);
-        $osf.putJSON(
-            this.urls.crud,
-            this.serialize()
-        ).done(
-            this.handleSuccess.bind(this)
-        ).done(
-            this.setOriginal.bind(this)
-        ).fail(
-            this.handleError.bind(this)
-        ).always(
-            function() { self.saving(false); }
-        );
-    } else {
-        this.showMessages(true);
-    }
 };
 
 var ListViewModel = function(ContentModel, urls, modes, preventUnsaved) {
