@@ -163,6 +163,12 @@ DOWNLOAD_COOKIE_SAMESITE = 'Lax'
 # own, and changing it invalidates every download cookie at once.
 DOWNLOAD_COOKIE_SALT = 'osf.download_cookie'
 
+# Download counts in Redis for the excessive-downloads limits, kept while the download_usage flag
+# is on (osf/utils/download_usage.py). They are grouped into windows of DOWNLOAD_USAGE_WINDOW
+# seconds, and each window is kept for DOWNLOAD_USAGE_EXPIRY seconds after it ends.
+DOWNLOAD_USAGE_WINDOW = 60 * 60  # 1 hour in seconds
+DOWNLOAD_USAGE_EXPIRY = 60 * 60 * 24  # 1 day in seconds
+
 # local path to private key and cert for local development using https, overwrite in local.py
 OSF_SERVER_KEY = None
 OSF_SERVER_CERT = None

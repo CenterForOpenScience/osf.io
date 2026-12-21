@@ -74,6 +74,12 @@ flags:
     note: When active, disables all project/node editing on OSF (PATCH and PUT to node endpoints is blocked).
     everyone: false
 
+  - flag_name: DOWNLOAD_USAGE
+    name: download_usage
+    note: When active, every file and zip download that /files/auth/ allows is counted in Redis by user, IP, user
+          agent, resource and file, for the excessive-downloads limits.
+    everyone: false
+
 switches:
   - flag_name: DISABLE_ENGAGEMENT_EMAILS
     name: disable_engagement_emails
