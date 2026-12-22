@@ -21,7 +21,7 @@ from osf.email.notification_campaign import (
     start_notification_campaign,
     build_query,
 )
-from osf.models import BaseFileNode, UserActivityCounter, OSFUser, Contributor
+from osf.models import AbstractNode, BaseFileNode, UserActivityCounter, OSFUser, Contributor
 from osf.models.notification_campaign import (
     NotificationCampaign,
     NotificationCampaignRecipient,
@@ -408,32 +408,45 @@ class TestCreateCampaignRecipients:
         inactive_owner = UserFactory(date_disabled=timezone.now())
         deleted_owner = UserFactory(deleted=timezone.now())
         trashed_file_owner = UserFactory()
+        deleted_project_owner = UserFactory()
         assert not inactive_owner.is_active
 
         assert deleted_owner.is_active
         project = ProjectFactory()
         root = project.get_addon('osfstorage').get_root()
-        for name, checkout_owner, trashed in (
-            ('first.txt', owner, False),
-            ('second.txt', owner, False),
-            ('inactive-owner.txt', inactive_owner, False),
-            ('deleted-owner.txt', deleted_owner, False),
-            ('trashed.txt', trashed_file_owner, True),
-            ('also-trashed.txt', owner, True),
+        deleted_project = ProjectFactory()
+        deleted_root = deleted_project.get_addon('osfstorage').get_root()
+        for parent, name, checkout_owner, trashed in (
+            (root, 'first.txt', owner, False),
+            (root, 'second.txt', owner, False),
+            (root, 'inactive-owner.txt', inactive_owner, False),
+            (root, 'deleted-owner.txt', deleted_owner, False),
+            (root, 'trashed.txt', trashed_file_owner, True),
+            (root, 'also-trashed.txt', owner, True),
+            (deleted_root, 'deleted-project.txt', deleted_project_owner, False),
+            (deleted_root, 'also-deleted-project.txt', owner, False),
         ):
-            file = root.append_file(name)
+            file = parent.append_file(name)
             if trashed:
                 file.delete()
             BaseFileNode.objects.filter(pk=file.pk).update(checkout=checkout_owner)
+
+        # node deletion where file cleanup failed
+        AbstractNode.objects.filter(pk=deleted_project.pk).update(is_deleted=True, deleted=timezone.now())
+
+        preprint_owner = UserFactory()
+        preprint = PreprintFactory(creator=preprint_owner)
+        BaseFileNode.objects.filter(pk=preprint.primary_file.pk).update(checkout=preprint_owner)
+
         campaign.metadata['filters'] = {'predefined': CHECKOUT_OWNERS_PRESET}
         campaign.save()
 
         create_campaign_recipients(campaign_id=campaign.id)
 
         recipients = NotificationCampaignRecipient.objects.filter(campaign=campaign)
-        assert list(recipients.values_list('user_id', flat=True)) == [owner.id]
+        assert set(recipients.values_list('user_id', flat=True)) == {owner.id, preprint_owner.id}
         campaign.refresh_from_db()
-        assert campaign.recipient_count == 1
+        assert campaign.recipient_count == 2
 
     def test_creates_recipients_with_activity_scores(self, campaign):
         high = UserFactory()

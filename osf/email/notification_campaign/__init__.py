@@ -5,9 +5,9 @@ from .execution import (
     send_campaign_batch,
     start_notification_campaign,
 )
+from .presets.checkout import CHECKOUT_OWNERS_PRESET
 from .recipients import (
     BULK_CREATE_SIZE,
-    CHECKOUT_OWNERS_PRESET,
     FILTER_PRESETS,
     assign_batch_id_to_recipients,
     build_campaign_filter_query,

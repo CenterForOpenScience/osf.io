@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from framework import sentry
 from framework.celery_tasks import app as celery_app
-from osf.models import BaseFileNode, Email, OSFUser, UserActivityCounter, Contributor
+from osf.models import Email, OSFUser, UserActivityCounter, Contributor
 from osf.models.notification_campaign import (
     NotificationCampaign,
     NotificationCampaignRecipient,
@@ -17,20 +17,16 @@ from osf.models.notification_campaign import (
 from osf.models.spam import SpamStatus
 
 from .base import send_campaign_log_email
+from .presets.checkout import CHECKOUT_OWNERS_PRESET, build_checkout_owner_filter
 
 logger = logging.getLogger(__name__)
 
 BULK_CREATE_SIZE = 5000
-CHECKOUT_OWNERS_PRESET = 'Users with checked-out files'
 FILTER_PRESETS = {
     'all': {},
     'active': {'is_active': True},
     'internal': {'is_active': True, 'is_staff': True, 'username__endswith': '@cos.io'},
-    CHECKOUT_OWNERS_PRESET: {
-        'is_active': True,
-        'deleted__isnull': True,
-        'pk__in': BaseFileNode.active.filter(checkout__isnull=False).values('checkout_id'),
-    },
+    CHECKOUT_OWNERS_PRESET: build_checkout_owner_filter(),
 }
 
 first_email_subquery = (
