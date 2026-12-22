@@ -21,7 +21,7 @@ from osf.email.notification_campaign import (
     start_notification_campaign,
     build_query,
 )
-from osf.models import UserActivityCounter, OSFUser, Contributor
+from osf.models import BaseFileNode, UserActivityCounter, OSFUser, Contributor
 from osf.models.notification_campaign import (
     NotificationCampaign,
     NotificationCampaignRecipient,
@@ -403,14 +403,28 @@ class TestExcludeNonContributors:
 
 class TestCreateCampaignRecipients:
 
-    def test_checkout_preset_creates_one_recipient_per_owner(self, campaign):
+    def test_checkout_preset_creates_one_recipient_per_eligible_owner(self, campaign):
         owner = UserFactory()
+        inactive_owner = UserFactory(date_disabled=timezone.now())
+        deleted_owner = UserFactory(deleted=timezone.now())
+        trashed_file_owner = UserFactory()
+        assert not inactive_owner.is_active
+
+        assert deleted_owner.is_active
         project = ProjectFactory()
         root = project.get_addon('osfstorage').get_root()
-        for name in ('first.txt', 'second.txt'):
+        for name, checkout_owner, trashed in (
+            ('first.txt', owner, False),
+            ('second.txt', owner, False),
+            ('inactive-owner.txt', inactive_owner, False),
+            ('deleted-owner.txt', deleted_owner, False),
+            ('trashed.txt', trashed_file_owner, True),
+            ('also-trashed.txt', owner, True),
+        ):
             file = root.append_file(name)
-            file.checkout = owner
-            file.save()
+            if trashed:
+                file.delete()
+            BaseFileNode.objects.filter(pk=file.pk).update(checkout=checkout_owner)
         campaign.metadata['filters'] = {'predefined': CHECKOUT_OWNERS_PRESET}
         campaign.save()
 

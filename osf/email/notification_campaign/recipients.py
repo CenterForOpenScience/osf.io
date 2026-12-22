@@ -27,7 +27,9 @@ FILTER_PRESETS = {
     'active': {'is_active': True},
     'internal': {'is_active': True, 'is_staff': True, 'username__endswith': '@cos.io'},
     CHECKOUT_OWNERS_PRESET: {
-        'pk__in': BaseFileNode.objects.filter(checkout__isnull=False).values('checkout_id'),
+        'is_active': True,
+        'deleted__isnull': True,
+        'pk__in': BaseFileNode.active.filter(checkout__isnull=False).values('checkout_id'),
     },
 }
 
