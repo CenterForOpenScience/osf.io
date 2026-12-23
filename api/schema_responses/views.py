@@ -1,4 +1,3 @@
-from django.db.models import Q
 from rest_framework import generics, permissions as drf_permissions
 from rest_framework.exceptions import NotFound
 
@@ -30,10 +29,11 @@ from framework.auth.oauth_scopes import CoreScopes
 
 from osf.exceptions import SchemaResponseStateError
 from osf.models import SchemaResponse, SchemaResponseAction
-from osf.utils.workflows import ApprovalStates
 
 
-class SchemaResponseList(JSONAPIBaseView, ListFilterMixin, generics.ListCreateAPIView):
+class SchemaResponseList(JSONAPIBaseView, generics.CreateAPIView):
+    '''Create-only. To list SchemaResponses, use /registrations/<registration_id>/schema_responses/.'''
+
     permission_classes = (
         SchemaResponseListPermission,
         drf_permissions.IsAuthenticatedOrReadOnly,
@@ -49,27 +49,6 @@ class SchemaResponseList(JSONAPIBaseView, ListFilterMixin, generics.ListCreateAP
     view_category = 'schema_responses'
     view_name = 'schema-responses-list'
     create_payload_schema = create_schema_response_payload
-
-    def get_queryset(self):
-        '''Retrieve the list of SchemaResponses visible to the user.
-
-        This should be the union of all APPROVED SchemaResponses on Public registrations
-        and all SchemaResponses for registrations on which the caller is a contributor
-        (excluding any SchemaResponses on WITHDRAWN or deleted registrations).
-        '''
-        user = self.request.user
-        return SchemaResponse.objects.annotate(
-            user_is_contributor=annotations.user_is_contributor(user),
-            parent_is_public=annotations.PARENT_IS_PUBLIC,
-        ).exclude(
-            Q(parent_is_public__isnull=True),  # Withdrawn or deleted parent, always exclude
-        ).filter(
-            Q(user_is_contributor=True) |
-            (Q(parent_is_public=True) & Q(reviews_state=ApprovalStates.APPROVED.db_name)),
-        ).annotate(
-            is_pending_current_user_approval=annotations.is_pending_current_user_approval(user),
-            is_original_response=annotations.IS_ORIGINAL_RESPONSE,
-        )
 
     def get_parser_context(self, http_request):
         """
