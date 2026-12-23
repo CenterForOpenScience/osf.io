@@ -911,15 +911,8 @@ class OSFUser(DirtyFieldsMixin, GuidMixin, BaseModel, AbstractBaseUser, Permissi
         # Skip bookmark collections
         user.collection_set.exclude(is_bookmark_collection=True).update(creator=self)
 
-        from .files import BaseFileNode
-
         # - projects where the user was the creator
         user.nodes_created.update(creator=self)
-
-        # - file that the user has checked_out, import done here to prevent import error
-        for file_node in BaseFileNode.files_checked_out(user=user):
-            file_node.checkout = self
-            file_node.save()
 
         # Transfer user's preprints
         self._merge_users_preprints(user)

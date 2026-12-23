@@ -9,11 +9,9 @@ from addons.base.models import BaseNodeSettings, BaseStorageAddon, BaseUserSetti
 from osf.utils.fields import EncryptedJSONField
 from osf.utils.datetime_aware_jsonfield import DateTimeAwareJSONField
 from osf.exceptions import InvalidTagError, TagNotFoundError
-from framework.auth.core import Auth
 from osf.models.mixins import Loggable
 from osf.models import AbstractNode
 from osf.models.files import File, FileVersion, Folder, TrashedFileNode, BaseFileNode, BaseFileNodeManager
-from osf.utils import permissions
 from osf.utils.requests import check_select_for_update
 from website.files import exceptions
 from website.files import utils as files_utils
@@ -134,10 +132,6 @@ class OsfStorageFileNode(BaseFileNode):
         """
         return '/' + self._id + ('' if self.is_file else '/')
 
-    @property
-    def is_checked_out(self):
-        return self.checkout is not None
-
     # overrides BaseFileNode
     @property
     def current_version_number(self):
@@ -148,8 +142,6 @@ class OsfStorageFileNode(BaseFileNode):
         # Initial and rejected preprints may be left without a primary file, so authors can replace a wrong one
         if self.is_preprint_primary and self.target.requires_primary_file:
             raise exceptions.FileNodeIsPrimaryFile()
-        if self.is_checked_out:
-            raise exceptions.FileNodeCheckedOutError()
         return True
 
     @property
@@ -171,57 +163,8 @@ class OsfStorageFileNode(BaseFileNode):
         if self.is_preprint_primary:
             if self.target != destination_parent.target or self.provider != destination_parent.provider:
                 raise exceptions.FileNodeIsPrimaryFile()
-        if self.is_checked_out:
-            raise exceptions.FileNodeCheckedOutError()
         self.update_region_from_latest_version(destination_parent)
         return super().move_under(destination_parent, name)
-
-    def check_in_or_out(self, user, checkout, save=False):
-        """
-        Updates self.checkout with the requesting user or None,
-        iff user has permission to check out file or folder.
-        Adds log to self.target if target is a node.
-
-
-        :param user:        User making the request
-        :param checkout:    Either the same user or None, depending on in/out-checking
-        :param save:        Whether or not to save the user
-        """
-        from osf.models import NodeLog  # Avoid circular import
-
-        target = self.target
-        if isinstance(target, AbstractNode) and self.is_checked_out and self.checkout != user:
-            # Allow project admins to force check in
-            if not target.has_permission(user, permissions.ADMIN):
-                raise exceptions.FileNodeCheckedOutError()
-
-        if not target.has_permission(user, permissions.WRITE):
-            raise exceptions.FileNodeCheckedOutError()
-
-        action = NodeLog.CHECKED_OUT if checkout else NodeLog.CHECKED_IN
-
-        if self.is_checked_out and action == NodeLog.CHECKED_IN or not self.is_checked_out and action == NodeLog.CHECKED_OUT:
-            self.checkout = checkout
-            if isinstance(target, Loggable):
-                target.add_log(
-                    action=action,
-                    params={
-                        'kind': self.kind,
-                        'project': target.parent_id,
-                        'node': target._id,
-                        'urls': {
-                            # web_url_for unavailable -- called from within the API, so no flask app
-                            'download': '/project/{}/files/{}/{}/?action=download'.format(target._id,
-                                                                                          self.provider,
-                                                                                          self._id),
-                            'view': f'/project/{target._id}/files/{self.provider}/{self._id}'},
-                        'path': self.materialized_path
-                    },
-                    auth=Auth(user),
-                )
-
-            if save:
-                self.save()
 
     def save(self):
         self._path = ''
@@ -460,39 +403,6 @@ class OsfStorageFolder(OsfStorageFileNode, Folder):
     is_root = models.BooleanField(null=True, blank=True)
 
     objects = OsfStorageFolderManager()
-
-    @property
-    def is_checked_out(self):
-        sql = """
-            WITH RECURSIVE is_checked_out_cte(id, parent_id, checkout_id) AS (
-              SELECT
-                T.id,
-                T.parent_id,
-                T.checkout_id
-              FROM %s AS T
-              WHERE T.id = %s
-              UNION ALL
-              SELECT
-                T.id,
-                T.parent_id,
-                T.checkout_id
-              FROM is_checked_out_cte AS R
-                JOIN %s AS T ON T.parent_id = R.id
-            )
-            SELECT N.checkout_id
-            FROM is_checked_out_cte as N
-            WHERE N.checkout_id IS NOT NULL
-            LIMIT 1;
-        """
-
-        with connection.cursor() as cursor:
-            cursor.execute(sql, [AsIs(self._meta.db_table), self.pk, AsIs(self._meta.db_table)])
-            row = cursor.fetchone()
-
-            if row and row[0]:
-                return True
-
-        return False
 
     @property
     def is_preprint_primary(self):

@@ -24,7 +24,7 @@ from api.cedar_metadata_records.serializers import CedarMetadataRecordsListSeria
 from api.cedar_metadata_records.utils import can_view_record
 from api.nodes.permissions import ContributorOrPublic
 from api.files import annotations
-from api.files.permissions import IsPreprintFile, CheckedOutOrAdmin
+from api.files.permissions import IsPreprintFile, OsfStorageOrReadOnly
 from api.files.serializers import (
     FileSerializer,
     FileDetailSerializer,
@@ -68,7 +68,7 @@ class FileDetail(JSONAPIBaseView, generics.RetrieveUpdateAPIView, FileMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         IsPreprintFile,
-        CheckedOutOrAdmin,
+        OsfStorageOrReadOnly,
         base_permissions.TokenHasScope,
         PermissionWithGetter(ContributorOrPublic, 'target'),
     )

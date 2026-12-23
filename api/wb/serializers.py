@@ -31,7 +31,8 @@ class WaterbutlerMetadataSerializer(ser.Serializer):
     size = ser.SerializerMethodField()
 
     def get_checkout(self, obj):
-        return obj.checkout._id if obj.checkout else None
+        # WaterButler require checkout metadata key.
+        return None
 
     def get_downloads(self, obj):
         return obj.get_download_count()
@@ -57,8 +58,6 @@ class WaterbutlerMetadataSerializer(ser.Serializer):
             return self.context['view'].perform_file_action(source, destination, name)
         except IntegrityError:
             raise exceptions.ValidationError('File already exists with this name.')
-        except file_exceptions.FileNodeCheckedOutError:
-            raise exceptions.ValidationError('Cannot move file as it is checked out.')
         except file_exceptions.FileNodeIsPrimaryFile:
             raise exceptions.ValidationError('Cannot move file as it is the primary file of preprint.')
 

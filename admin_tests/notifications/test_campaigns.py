@@ -20,6 +20,7 @@ from admin.notifications.views import (
     DeleteNotificationCampaign,
 )
 from admin_tests.utilities import setup_form_view
+from osf.email.notification_campaign import CHECKOUT_OWNERS_PRESET
 from osf.models import NotificationType
 from osf.models.notification_campaign import (
     NotificationCampaign,
@@ -408,6 +409,24 @@ class TestNotificationCampaignsRecipientsPreview(AdminTestCase):
         view = NotificationCampaignsRecipientsPreview()
         view.setup(request)
         assert list(view.get_queryset().values_list('id', flat=True)) == [self.contributor.id]
+
+    def test_preview_includes_checkout_owner_without_current_contributorship(self):
+        project = ProjectFactory(creator=self.contributor)
+        file = project.get_addon('osfstorage').get_root().append_file('checked-out.txt')
+        file.checkout = self.non_contributor
+        file.save()
+        request = RequestFactory().get(
+            reverse('notifications:notification_campaigns_recipients_preview'),
+            data={'filters': json.dumps({
+                'predefined': CHECKOUT_OWNERS_PRESET,
+                'exclude_non_contributors': True,
+            })},
+        )
+        request.user = self.user
+        view = NotificationCampaignsRecipientsPreview()
+        view.setup(request)
+
+        assert list(view.get_queryset().values_list('id', flat=True)) == [self.non_contributor.id]
 
 
 class TestNotificationCampaignAdminPermissions(AdminTestCase):

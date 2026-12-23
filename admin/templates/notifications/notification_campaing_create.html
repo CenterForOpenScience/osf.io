@@ -178,7 +178,7 @@
                     </p>
                 </div>
 
-                <div class="form-group" style="margin-top:15px;">
+                <div id="contributor-filter" class="form-group" style="margin-top:15px;">
                     <label>
                         <input
                             type="checkbox"
@@ -397,6 +397,9 @@
 const filterMode = document.getElementById("filter-mode");
 const manualFilters = document.getElementById("manual-filters");
 const predefinedFilter = document.getElementById("predefined-filter");
+const filterRow = document.getElementById("filter-row");
+const contributorFilter = document.getElementById("contributor-filter");
+const checkoutOwnersPreset = "{{ checkout_owners_preset|escapejs }}";
 const builder = document.getElementById("filter-builder");
 const form = document.querySelector("form");
 
@@ -405,9 +408,11 @@ function updateMode() {
 
     manualFilters.style.display = manual ? "" : "none";
     predefinedFilter.style.display = manual ? "none" : "";
+    contributorFilter.hidden = !manual && filterRow.value === checkoutOwnersPreset;
 }
 
 filterMode.addEventListener("change", updateMode);
+filterRow.addEventListener("change", updateMode);
 
 const sendgridBulk = document.getElementById("sendgrid-bulk");
 
@@ -432,19 +437,17 @@ const initialState = JSON.parse(
     document.getElementById("initial-filters").textContent
 );
 
-updateMode();
-
 if (initialState) {
     filterMode.value = initialState.mode || "predefined";
-    updateMode();
 
     if (initialState.mode === "manual") {
         createGroup(builder, initialState);
     } else if (initialState.mode === "predefined") {
-        document.getElementById("filter-row").value =
-            initialState.filter;
+        filterRow.value = initialState.filter;
     }
 }
+
+updateMode();
 
 createGroup(builder)
 
@@ -510,7 +513,7 @@ function buildFilters() {
 
     if (filterMode.value === "predefined") {
         filters = {
-            "predefined": document.getElementById("filter-row").value
+            "predefined": filterRow.value
         };
     } else {
         const root = builder.querySelector(":scope > .group");
@@ -546,7 +549,7 @@ function buildFilters() {
         }
     }
 
-    if (document.getElementById("exclude-non-contributors").checked) {
+    if (!contributorFilter.hidden && document.getElementById("exclude-non-contributors").checked) {
         filters.exclude_non_contributors = true;
     }
 
