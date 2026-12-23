@@ -21,7 +21,7 @@ from osf.email.notification_campaign import (
     start_notification_campaign,
     build_query,
 )
-from osf.models import AbstractNode, BaseFileNode, UserActivityCounter, OSFUser, Contributor
+from osf.models import AbstractNode, BaseFileNode, UserActivityCounter, OSFUser, Contributor, Preprint
 from osf.models.notification_campaign import (
     NotificationCampaign,
     NotificationCampaignRecipient,
@@ -437,6 +437,13 @@ class TestCreateCampaignRecipients:
         preprint_owner = UserFactory()
         preprint = PreprintFactory(creator=preprint_owner)
         BaseFileNode.objects.filter(pk=preprint.primary_file.pk).update(checkout=preprint_owner)
+
+        deleted_preprint_owner = UserFactory()
+        deleted_preprint = PreprintFactory(creator=deleted_preprint_owner)
+        BaseFileNode.objects.filter(pk=deleted_preprint.primary_file.pk).update(checkout=deleted_preprint_owner)
+        file = deleted_preprint.root_folder.append_file('also-deleted-preprint.txt')
+        BaseFileNode.objects.filter(pk=file.pk).update(checkout=preprint_owner)
+        Preprint.objects.filter(pk=deleted_preprint.pk).update(deleted=timezone.now())
 
         campaign.metadata['filters'] = {'predefined': CHECKOUT_OWNERS_PRESET}
         campaign.save()
