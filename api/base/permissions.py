@@ -138,6 +138,26 @@ class RequestHasPigeonToken(permissions.BasePermission):
         raise exceptions.NotFound()
 
 
+class Public(permissions.BasePermission):
+    """Audit marker for intentionally open views. Never blocks."""
+
+    def has_permission(self, request, view):
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        return True
+
+
+class Special(permissions.BasePermission):
+    """Audit marker for views that enforce their own access rules. Never blocks; needs dedicated tests."""
+
+    def has_permission(self, request, view):
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        return True
+
+
 class OwnerOnly(permissions.BasePermission):
     """User must be logged in and be the owner of the instance"""
 

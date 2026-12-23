@@ -119,6 +119,7 @@ from framework.auth import exceptions
 from website.project.views.contributor import _add_related_claimed_tag_to_user
 from website.util import api_v2_url
 from framework.auth import signals
+from api.base.permissions import Special
 
 
 class UserMixin:
@@ -756,6 +757,7 @@ class ExternalLogin(JSONAPIBaseView, generics.CreateAPIView):
     """
     permission_classes = (
         drf_permissions.AllowAny,
+        Special,
     )
     serializer_class = ExternalLoginSerialiser
     view_category = 'users'
@@ -868,6 +870,7 @@ class ResetPassword(JSONAPIBaseView, generics.ListCreateAPIView):
     """
     permission_classes = (
         drf_permissions.AllowAny,
+        Special,
     )
     serializer_class = UserResetPasswordSerializer
     view_category = 'users'
@@ -988,6 +991,7 @@ class ResendConfirmation(JSONAPIBaseView, generics.ListCreateAPIView):
       """
     permission_classes = (
         drf_permissions.AllowAny,
+        Special,
     )
     serializer_class = UserResendConfirmationSerializer
     view_category = 'users'
@@ -1073,6 +1077,7 @@ class ClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
     permission_classes = (
         base_permissions.TokenHasScope,
         ClaimUserPermission,
+        Special,
     )
 
     required_read_scopes = [CoreScopes.NULL]  # Tokens should not be able to access this
@@ -1158,6 +1163,10 @@ class ClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
 
 class ConfirmClaimUser(JSONAPIBaseView, generics.CreateAPIView, UserMixin):
 
+    permission_classes = (
+        drf_permissions.AllowAny,
+        Special,
+    )
     view_category = 'users'
     view_name = 'confirm-claim-user'
 
@@ -1262,6 +1271,7 @@ class ConfirmEmailView(generics.CreateAPIView):
     """
     permission_classes = (
         base_permissions.TokenHasScope,
+        Special,
     )
     required_read_scopes = [CoreScopes.USERS_CONFIRM]
     required_write_scopes = [CoreScopes.USERS_CONFIRM]
@@ -1364,6 +1374,7 @@ class SanctionResponseView(generics.CreateAPIView, UserMixin):
     """
     permission_classes = (
         base_permissions.TokenHasScope,
+        Special,
     )
     required_read_scopes = [CoreScopes.NULL]
     required_write_scopes = [CoreScopes.SANCTION_RESPONSE]
@@ -1556,6 +1567,7 @@ class UserMessageView(JSONAPIBaseView, generics.CreateAPIView):
 class ExternalLoginConfirmEmailView(generics.CreateAPIView):
     permission_classes = (
         drf_permissions.AllowAny,
+        Special,
     )
     serializer_class = ConfirmEmailTokenSerializer
     view_category = 'users'

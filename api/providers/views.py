@@ -85,6 +85,7 @@ from osf.registrations.utils import (
 )
 from osf.utils.permissions import REVIEW_PERMISSIONS, ADMIN
 from osf.utils.workflows import RequestTypes
+from api.base.permissions import Public
 
 
 class ProviderMixin:
@@ -117,6 +118,7 @@ class GenericProviderList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -186,6 +188,7 @@ class GenericProviderDetail(JSONAPIBaseView, generics.RetrieveAPIView):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -233,6 +236,7 @@ class GenericProviderTaxonomies(JSONAPIBaseView, generics.ListAPIView):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -318,6 +322,7 @@ class GenericProviderHighlightedTaxonomyList(JSONAPIBaseView, generics.ListAPIVi
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     view_name = 'highlighted-taxonomy-list'
@@ -505,6 +510,7 @@ class CollectionProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPIVi
     def get_default_queryset(self):
         provider = self.get_provider()
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return provider.primary_collection.collectionsubmission_set.all()
         return CollectionSubmission.objects.none()
 
@@ -515,6 +521,7 @@ class CollectionProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPIVi
         user = self.request.user
         provider = self.get_provider()
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return serializer.save(creator=user, collection=provider.primary_collection)
         raise ValidationError(f'Provider {provider.name} has no primary collection to submit to.')
 
@@ -543,6 +550,7 @@ class RegistrationProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPI
     def get_default_queryset(self):
         provider = self.get_provider()
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return provider.primary_collection.collectionsubmission_set.all()
         return CollectionSubmission.objects.none()
 
@@ -553,6 +561,7 @@ class RegistrationProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPI
         user = self.request.user
         provider = get_object_or_error(RegistrationProvider, self.kwargs['provider_id'], self.request, display_name='RegistrationProvider', allow_select_for_update=False)
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return serializer.save(creator=user, collection=provider.primary_collection)
         raise ValidationError(f'Provider {provider.name} has no primary collection to submit to.')
 
@@ -976,6 +985,7 @@ class PreprintProviderCitationStylesView(JSONAPIBaseView, generics.ListAPIView, 
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
     serializer_class = CitationSerializer
 

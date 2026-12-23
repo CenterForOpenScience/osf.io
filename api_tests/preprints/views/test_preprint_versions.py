@@ -57,6 +57,12 @@ class TestPreprintVersionsListCreate(ApiTestCase):
         assert new_version.machine_state == 'initial'
         assert new_version.files.count() == 0
 
+    def test_outsider_cannot_create_preprint_version(self):
+        outsider = AuthUserFactory()
+        res = self.app.post_json_api(self.post_mod_version_create_url, auth=outsider.auth, expect_errors=True)
+        assert res.status_code == 403
+        assert self.post_mod_preprint.versioned_guids.first().guid.versions.count() == 1
+
     def test_preprint_version_inherits_contributors_ordering_from_original(self):
         user1 = AuthUserFactory()
         user2 = AuthUserFactory()

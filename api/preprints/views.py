@@ -238,6 +238,8 @@ class PreprintVersionsList(JSONAPIBaseView, generics.ListCreateAPIView, Preprint
         preprint = Preprint.load(kwargs.get('preprint_id'))
         if preprint and preprint.is_migrated:
             raise PermissionDenied(detail=MIGRATED_PREPRINT_ERROR)
+        if preprint:
+            self.check_object_permissions(request, preprint)
         request.data['type'] = 'preprints'
         request.data['create_from_guid'] = kwargs.get('preprint_id')
         return super().create(request, *args, **kwargs)

@@ -1,5 +1,7 @@
+import importlib
+
+import pytest
 from rest_framework import status as http_status
-import pkgutil
 
 from unittest import mock
 
@@ -31,32 +33,27 @@ from api.registrations.views import RegistrationCallbackView
 from api.wb.views import MoveFileMetadataView, CopyFileMetadataView
 from api.sendgrid.views import SendGridEventWebhook
 from rest_framework.permissions import IsAuthenticatedOrReadOnly, IsAuthenticated
-from api.base.permissions import TokenHasScope
+from api.base.permissions import TokenHasScope, Public, Special
+from api.base.permission_audit import (
+    APPROVED_PERMISSION_CLASSES,
+    IGNORED_VIEW_MODULES,
+    classify_view,
+    get_unaudited_routes,
+    get_view_classes,
+    is_known_uncovered,
+    view_path,
+)
+from api.base.known_uncovered_views import KNOWN_UNCOVERED_VIEWS
+from api.base.views import root, status_check
+from api.providers.views import RegistrationBulkCreate
+from api.ia.views import IACallbackView
 from website.settings import DEBUG_MODE
 from website import maintenance
 
-import importlib
+VIEW_CLASSES = get_view_classes()
 
-URLS_MODULES = []
-for loader, name, _ in pkgutil.iter_modules(['api']):
-    if name != 'base' and name != 'test':
-        try:
-            URLS_MODULES.append(
-                importlib.import_module(f'api.{name}.urls')
-            )
-        except ImportError:
-            pass
-
-VIEW_CLASSES = []
-for mod in URLS_MODULES:
-    urlpatterns = mod.urlpatterns
-    for patt in urlpatterns:
-        if hasattr(patt, 'url_patterns'):
-            # Namespaced list of patterns
-            for subpatt in patt.url_patterns:
-                VIEW_CLASSES.append(subpatt.callback.view_class)
-        else:
-            VIEW_CLASSES.append(patt.callback.view_class)
+# Plain DRF views rather than JSONAPIBaseView subclasses: no scopes, embeds or serializer_class.
+NON_JSONAPI_VIEWS = [root.view_class, status_check.view_class, RegistrationBulkCreate, IACallbackView]
 
 
 class TestApiBaseViews(ApiTestCase):
@@ -80,7 +77,8 @@ class TestApiBaseViews(ApiTestCase):
             RegistrationCallbackView,
             SanctionResponseView,
             SendGridEventWebhook,
-            ResendConfirmation
+            ResendConfirmation,
+            *NON_JSONAPI_VIEWS,
         ]
 
     def test_root_returns_200(self):
@@ -126,6 +124,73 @@ class TestApiBaseViews(ApiTestCase):
                 if key == WRITE:
                     assert CoreScopes.ALWAYS_PUBLIC not in scopes
 
+    def test_view_discovery_is_not_vacuous(self):
+        assert len(VIEW_CLASSES) > 100
+        assert len(VIEW_CLASSES) == len(set(VIEW_CLASSES))
+        from api.nodes.views import NodeList
+        from api.metrics.views import RawMetricsView as _RawMetricsView
+        assert NodeList in VIEW_CLASSES
+        assert _RawMetricsView in VIEW_CLASSES
+        # Views outside an ``api.<name>.urls`` module must be discovered too.
+        from api.custom_metadata.views import CustomFileMetadataDetail, CustomItemMetadataDetail
+        for view in (CustomFileMetadataDetail, CustomItemMetadataDetail, *NON_JSONAPI_VIEWS):
+            assert view in VIEW_CLASSES
+
+    def test_every_routed_view_is_discovered(self):
+        # Reads the source, so views behind a condition (DEV_MODE, DEBUG) are caught too.
+        import ast
+        import importlib
+        import pathlib
+        import api
+        root = pathlib.Path(api.__file__).parent
+        routed = set()
+        for urls in root.rglob('*urls.py'):
+            if 'test' in urls.parts:
+                continue
+            module = importlib.import_module('.'.join(('api', *urls.relative_to(root).with_suffix('').parts)))
+            for node in ast.walk(ast.parse(urls.read_text())):
+                if isinstance(node, ast.Call) and getattr(node.func, 'attr', None) == 'as_view':
+                    view = eval(compile(ast.Expression(node.func.value), str(urls), 'eval'), vars(module))
+                    if view.__module__.startswith('api.') and not view.__module__.startswith(IGNORED_VIEW_MODULES):
+                        routed.add(view)
+        missing = {view_path(view) for view in routed - set(VIEW_CLASSES)}
+        assert not missing, f'Routed views the permission audit does not see: {missing}'
+
+    def test_routes_without_permission_classes_are_known(self):
+        assert [name for name, _ in get_unaudited_routes()] == ['waffle.views.waffle_json', 'waffle.views.wafflejs']
+
+    def test_view_classes_have_approved_authorization_permission_class(self):
+        uncovered = [view for view in VIEW_CLASSES if not classify_view(view)]
+        unlisted = [
+            f'{view_path(view)}: {[p.__name__ for p in view.permission_classes]}'
+            for view in uncovered
+            if not is_known_uncovered(view)
+        ]
+        assert not unlisted, (
+            'Every API view must declare one of {} (use Public for intentionally open views, '
+            'Special for views with bespoke access rules). Missing on:\n{}'.format(
+                ', '.join(APPROVED_PERMISSION_CLASSES), '\n'.join(unlisted)
+            )
+        )
+
+    def test_known_uncovered_views_list_only_shrinks(self):
+        still_uncovered = {view_path(view) for view in VIEW_CLASSES if not classify_view(view)}
+        stale = sorted(KNOWN_UNCOVERED_VIEWS - still_uncovered)
+        assert not stale, (
+            'These views are now covered (or no longer exist); remove them from '
+            f'api/base/known_uncovered_views.py: {stale}'
+        )
+
+    def test_special_views_are_registered_with_tests(self):
+        from api_tests.base.special_views import SPECIAL_VIEW_TESTS
+        special_views = {v for v in VIEW_CLASSES if 'Special' in classify_view(v)}
+        missing = special_views - set(SPECIAL_VIEW_TESTS)
+        assert not missing, f'Special views need dedicated tests registered in SPECIAL_VIEW_TESTS: {missing}'
+        stale = set(SPECIAL_VIEW_TESTS) - special_views
+        assert not stale, f'SPECIAL_VIEW_TESTS lists views that are no longer Special: {stale}'
+        for view, module in SPECIAL_VIEW_TESTS.items():
+            importlib.import_module(module)  # the registered test module must exist
+
     def test_view_classes_support_embeds(self):
         for view in VIEW_CLASSES:
             if view in self.EXCLUDED_VIEWS:
@@ -134,6 +199,8 @@ class TestApiBaseViews(ApiTestCase):
 
     def test_view_classes_define_or_override_serializer_class(self):
         for view in VIEW_CLASSES:
+            if view in NON_JSONAPI_VIEWS:
+                continue
             has_serializer_class = getattr(view, 'serializer_class', None) or getattr(view, 'get_serializer_class', None)
             assert has_serializer_class, f'{view} should include serializer class or override get_serializer_class()'
 
@@ -224,3 +291,22 @@ class TestSwaggerDocs(ApiTestCase):
         res = self.app.get('/v2/docs/')
         assert res.status_code == 302
         assert res.location == '/v2/'
+
+
+class TestMarkerPermissions:
+
+    @pytest.mark.parametrize('perm_class', [Public, Special])
+    @pytest.mark.parametrize('method', ['get', 'post', 'put', 'patch', 'delete', 'options'])
+    def test_never_blocks(self, perm_class, method):
+        from django.contrib.auth.models import AnonymousUser
+        from rest_framework.test import APIRequestFactory
+        request = getattr(APIRequestFactory(), method)('/')
+        for user in (AnonymousUser(), object()):
+            request.user = user
+            perm = perm_class()
+            assert perm.has_permission(request, None) is True
+            assert perm.has_object_permission(request, None, object()) is True
+
+    def test_special_is_not_public(self):
+        assert not issubclass(Special, Public)
+        assert not issubclass(Public, Special)
