@@ -3,23 +3,10 @@ from django.db.models import (
     Case,
     Exists,
     OuterRef,
-    Subquery,
     When,
     Value,
 )
-from osf.models import Contributor, Registration, SchemaResponse
-from osf.utils.workflows import RegistrationModerationStates
-
-
-# NOTE: Conveniently assigns None for withdrawn/deleted parents
-PARENT_IS_PUBLIC = Subquery(
-    Registration.objects.filter(
-        id=OuterRef('object_id'), deleted__isnull=True,
-    ).exclude(
-        moderation_state=RegistrationModerationStates.WITHDRAWN.db_name,
-    ).values('is_public')[:1],
-    output_field=BooleanField(),
-)
+from osf.models import SchemaResponse
 
 
 IS_ORIGINAL_RESPONSE = Case(
@@ -36,8 +23,3 @@ def is_pending_current_user_approval(user):
             schemaresponse_id=OuterRef('id'), osfuser_id=user.id,
         ),
     )
-
-
-def user_is_contributor(user):
-    '''Construct a subquery to determine if user is a contributor to the parent Registration'''
-    return Exists(Contributor.objects.filter(user__id=user.id, node__id=OuterRef('object_id')))

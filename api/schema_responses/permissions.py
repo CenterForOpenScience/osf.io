@@ -113,9 +113,9 @@ class RegistrationSchemaResponseListPermission(permissions.BasePermission):
 
 class SchemaResponseListPermission(permissions.BasePermission):
     '''
-    Permissions for top-level `schema_responses` list endpoints.
+    Permissions for the top-level, create-only `schema_responses` endpoint.
 
-    All users can GET the list of schema responses
+    Safe methods are let through so that the view can answer a GET with a 405.
 
     To POST a SchemaResponse, the user must have "admin" permissions on the
     specified parent resource.

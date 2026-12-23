@@ -13,7 +13,6 @@ from osf.utils.workflows import ApprovalStates, RegistrationModerationStates
 from tests.utils import capture_notifications
 
 USER_ROLES = ['read', 'write', 'admin', 'moderator', 'non-contributor', 'unauthenticated']
-CONTRIBUTOR_ROLES = ['read', 'write', 'admin']
 
 UNAPPROVED_RESPONSE_STATES = [
     state for state in ApprovalStates if state is not ApprovalStates.APPROVED
@@ -54,121 +53,6 @@ def configure_auth(registration, role):
         registration.add_contributor(user, role)
 
     return user.auth
-
-@pytest.mark.django_db
-class TestSchemaResponseListGETPermissions:
-    '''Checks access for GET requests to the SchemaResponseList Endpoint.'''
-
-    @pytest.mark.parametrize('use_auth', [True, False])
-    def test_get_status_code(self, app, url, use_auth):
-        resp = app.get(url, auth=AuthUserFactory().auth if use_auth else None)
-        assert resp.status_code == 200
-
-@pytest.mark.django_db
-class TestSchemaResponseListGETBehavior:
-    '''Tests the visibility of SchemaResponses through the List endpoint under various conditions.
-
-    APPROVED SchemaResponses on public registrations should appear for all users.
-    Only contributors (READ, WRITE, or ADMIN) should see non-APPROVED SchemaResponses or
-    SchemaResponses for private registrations -- moderators have no special powers on this endpoint.
-    SchemaResponses on deleted or withdrawn registrations should never appear.
-    '''
-
-    @pytest.fixture()
-    def control_response(self, admin_user):
-        '''A public SchemaResponse to ensure is present for all requests'''
-        parent = RegistrationFactory(creator=admin_user, is_public=True)
-        response = parent.schema_responses.last()
-        response.approvals_state_machine.set_state(ApprovalStates.APPROVED)
-        response.save()
-        return response
-
-    @pytest.fixture()
-    def test_response(self, admin_user):
-        '''A SchemaResponse to configure per-test'''
-        parent = RegistrationFactory(creator=admin_user, is_public=True)
-        response = parent.schema_responses.last()
-        response.approvals_state_machine.set_state(ApprovalStates.APPROVED)
-        response.save()
-        return response
-
-    @pytest.mark.parametrize('response_state', UNAPPROVED_RESPONSE_STATES)
-    @pytest.mark.parametrize('role', USER_ROLES)
-    def test_GET__unapproved_response_visibility(
-            self, app, url, control_response, test_response, response_state, role):
-        test_response.approvals_state_machine.set_state(response_state)
-        test_response.save()
-
-        auth = configure_auth(test_response.parent, role)
-        resp = app.get(url, auth=auth)
-
-        expected_ids = {control_response._id}
-        if role in CONTRIBUTOR_ROLES:
-            expected_ids.add(test_response._id)
-        encountered_ids = {entry['id'] for entry in resp.json['data']}
-        assert encountered_ids == expected_ids
-
-    @pytest.mark.parametrize('role', USER_ROLES)
-    def test_GET__private_registration_response_visibility(
-            self, app, url, control_response, test_response, role):
-        test_registration = test_response.parent
-        test_registration.is_public = False
-        test_registration.save()
-
-        auth = configure_auth(test_registration, role)
-        resp = app.get(url, auth=auth)
-
-        expected_ids = {control_response._id}
-        if role in CONTRIBUTOR_ROLES:
-            expected_ids.add(test_response._id)
-        encountered_ids = {entry['id'] for entry in resp.json['data']}
-        assert encountered_ids == expected_ids
-
-    @pytest.mark.parametrize('is_public', [True, False])
-    def test_GET__moderated_response_visibility(
-            self, app, url, control_response, test_response, provider, is_public):
-        test_response.approvals_state_machine.set_state(ApprovalStates.PENDING_MODERATION)
-        test_response.save()
-
-        test_registration = test_response.parent
-        test_registration.is_public = is_public
-        test_registration.provider = provider
-        test_registration.save()
-
-        auth = configure_auth(test_registration, 'moderator')
-        resp = app.get(url, auth=auth)
-
-        expected_ids = {control_response._id}
-        encountered_ids = {entry['id'] for entry in resp.json['data']}
-        assert encountered_ids == expected_ids
-
-    @pytest.mark.parametrize('role', USER_ROLES)
-    def test_GET__withdrawn_registration_response_visibility(
-            self, app, url, control_response, test_response, role):
-        test_registration = test_response.parent
-        test_registration.moderation_state = RegistrationModerationStates.WITHDRAWN.db_name
-        test_registration.save()
-
-        auth = configure_auth(test_registration, role)
-        resp = app.get(url, auth=auth)
-
-        expected_ids = {control_response._id}
-        encountered_ids = {entry['id'] for entry in resp.json['data']}
-        assert encountered_ids == expected_ids
-
-    @pytest.mark.parametrize('role', USER_ROLES)
-    def test_GET__deleted_registration_response_visibility(
-            self, app, url, control_response, test_response, role):
-        test_registration = test_response.parent
-        test_registration.deleted = timezone.now()
-        test_registration.save()
-
-        auth = configure_auth(test_registration, role)
-        resp = app.get(url, auth=auth)
-
-        expected_ids = {control_response._id}
-        encountered_ids = {entry['id'] for entry in resp.json['data']}
-        assert encountered_ids == expected_ids
 
 
 @pytest.mark.django_db
@@ -383,7 +267,16 @@ class TestSchemaResponseListPOSTBehavior:
 
 @pytest.mark.django_db
 class TestSchemaResponseListUnsupportedMethods:
-    '''Confirm that SchemaResponseList endpoint does not support PATCH, PUT, or DELETE methods.'''
+    '''Confirm that SchemaResponseList endpoint does not support GET, PATCH, PUT, or DELETE methods.'''
+
+    @pytest.mark.parametrize('use_auth', [True, False])
+    def test_cannot_GET(self, app, url, use_auth):
+        resp = app.get(
+            url,
+            auth=AuthUserFactory().auth if use_auth else None,
+            expect_errors=True
+        )
+        assert resp.status_code == 405
 
     @pytest.mark.parametrize('use_auth', [True, False])
     def test_cannot_PATCH(self, app, url, use_auth):
