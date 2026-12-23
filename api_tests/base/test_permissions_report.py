@@ -4,7 +4,13 @@ import io
 import pytest
 from django.core.management import call_command
 
-from api.base.permission_audit import classify_view, get_view_classes, is_known_uncovered, view_path
+from api.base.permission_audit import (
+    classify_view,
+    get_view_classes,
+    is_known_uncovered,
+    permission_type,
+    view_path,
+)
 from api.base.permissions import Public, Special
 from osf.management.commands.generate_api_permissions_report import (
     generate_api_permissions_report_csv,
@@ -44,12 +50,34 @@ class TestClassifyView:
         assert classify_view(_view(type('Public', (), {}))) == []
 
 
+class TestPermissionType:
+
+    def test_types(self):
+        from rest_framework.permissions import BasePermission
+
+        class ViewLevel(BasePermission):
+            def has_permission(self, request, view):
+                return True
+
+        class ObjectLevel(BasePermission):
+            def has_object_permission(self, request, view, obj):
+                return True
+
+        class Hybrid(ViewLevel, ObjectLevel):
+            pass
+
+        assert permission_type(ViewLevel) == 'view'
+        assert permission_type(ObjectLevel) == 'object'
+        assert permission_type(Hybrid) == 'hybrid'
+        assert permission_type(type('Child', (ObjectLevel,), {})) == 'object'
+
+
 @pytest.mark.django_db
 class TestPermissionsReport:
 
     def parse(self):
         rows = list(csv.DictReader(io.StringIO(generate_api_permissions_report_csv().getvalue())))
-        return rows
+        return [r for r in rows if r['status'] != 'not_drf']
 
     def test_every_view_appears_exactly_once(self):
         rows = self.parse()
@@ -68,6 +96,16 @@ class TestPermissionsReport:
             else:
                 assert row['status'] in ('known_uncovered', 'uncovered')
         assert not [r for r in self.parse() if r['status'] == 'uncovered']
+
+    def test_permission_class_types(self):
+        by_view = {r['view']: r for r in self.parse()}
+        types = by_view['api.nodes.views.NodeDetail']['permission_class_types'].split(';')
+        assert 'ContributorOrPublic:object' in types
+        assert 'TokenHasScope:hybrid (no-op)' in types
+        assert 'IsAuthenticatedOrReadOnly:view' in types
+        files = by_view['api.nodes.views.NodeFileDetail']['permission_class_types']
+        assert 'PermissionWithGetter(ContributorOrPublic):object' in files
+        assert by_view['api.tokens.views.TokenList']['no_object_check'].startswith('GET: ')
 
     def test_known_uncovered_matches_helper(self):
         by_view = {view_path(v): v for v in get_view_classes()}

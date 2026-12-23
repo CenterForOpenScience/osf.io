@@ -1,11 +1,4 @@
-"""Registry of views marked ``Special`` and the test module that exercises their access conditions.
-
-``Special`` always allows access; the real access rules live inside the view (signed webhooks, emailed
-tokens, etc.). So each such view must have dedicated tests covering authorized, unauthorized, and
-malformed-credential cases. ``test_special_views_are_registered_with_tests`` fails if a view gains
-``Special`` without an entry here, if an entry outlives its ``Special`` marker, or if the named test
-module does not exist.
-"""
+"""Each view marked ``Special`` and the test module covering its access rules."""
 from api.crossref.views import ParseCrossRefConfirmation
 from api.metrics.views import (
     CountedAuthUsageView,

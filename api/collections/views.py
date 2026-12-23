@@ -185,13 +185,10 @@ class CollectionList(JSONAPIBaseView, bulk_views.BulkUpdateJSONAPIView, bulk_vie
     def get_queryset(self):
         # For bulk requests, queryset is formed from request body.
         if is_bulk_request(self.request):
-            auth = get_user_auth(self.request)
             collection_ids = [coll['id'] for coll in self.request.data]
             collections = Collection.objects.filter(guids___id__in=collection_ids)
-            checker = ObjectPermissionChecker(auth.user)
             for collection in collections:
-                if not checker.has_perm('write_collection', collection):
-                    raise PermissionDenied
+                self.check_object_permissions(self.request, collection)
             return collections
         else:
             return self.get_queryset_from_request()
@@ -221,6 +218,7 @@ class CollectionList(JSONAPIBaseView, bulk_views.BulkUpdateJSONAPIView, bulk_vie
         """User must have admin permissions to delete collections."""
         checker = ObjectPermissionChecker(user)
         for collection in resource_list:
+            self.check_object_permissions(self.request, collection)
             if not checker.has_perm('admin_collection', collection):
                 return False
         return True

@@ -510,6 +510,7 @@ class CollectionProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPIVi
     def get_default_queryset(self):
         provider = self.get_provider()
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return provider.primary_collection.collectionsubmission_set.all()
         return CollectionSubmission.objects.none()
 
@@ -520,6 +521,7 @@ class CollectionProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPIVi
         user = self.request.user
         provider = self.get_provider()
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return serializer.save(creator=user, collection=provider.primary_collection)
         raise ValidationError(f'Provider {provider.name} has no primary collection to submit to.')
 
@@ -548,6 +550,7 @@ class RegistrationProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPI
     def get_default_queryset(self):
         provider = self.get_provider()
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return provider.primary_collection.collectionsubmission_set.all()
         return CollectionSubmission.objects.none()
 
@@ -558,6 +561,7 @@ class RegistrationProviderSubmissionList(JSONAPIBaseView, generics.ListCreateAPI
         user = self.request.user
         provider = get_object_or_error(RegistrationProvider, self.kwargs['provider_id'], self.request, display_name='RegistrationProvider', allow_select_for_update=False)
         if provider and provider.primary_collection:
+            self.check_object_permissions(self.request, provider.primary_collection)
             return serializer.save(creator=user, collection=provider.primary_collection)
         raise ValidationError(f'Provider {provider.name} has no primary collection to submit to.')
 

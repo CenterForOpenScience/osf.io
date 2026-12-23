@@ -36,7 +36,9 @@ from rest_framework.permissions import IsAuthenticatedOrReadOnly, IsAuthenticate
 from api.base.permissions import TokenHasScope, Public, Special
 from api.base.permission_audit import (
     APPROVED_PERMISSION_CLASSES,
+    IGNORED_VIEW_MODULES,
     classify_view,
+    get_unaudited_routes,
     get_view_classes,
     is_known_uncovered,
     view_path,
@@ -133,6 +135,29 @@ class TestApiBaseViews(ApiTestCase):
         from api.custom_metadata.views import CustomFileMetadataDetail, CustomItemMetadataDetail
         for view in (CustomFileMetadataDetail, CustomItemMetadataDetail, *NON_JSONAPI_VIEWS):
             assert view in VIEW_CLASSES
+
+    def test_every_routed_view_is_discovered(self):
+        # Reads the source, so views behind a condition (DEV_MODE, DEBUG) are caught too.
+        import ast
+        import importlib
+        import pathlib
+        import api
+        root = pathlib.Path(api.__file__).parent
+        routed = set()
+        for urls in root.rglob('*urls.py'):
+            if 'test' in urls.parts:
+                continue
+            module = importlib.import_module('.'.join(('api', *urls.relative_to(root).with_suffix('').parts)))
+            for node in ast.walk(ast.parse(urls.read_text())):
+                if isinstance(node, ast.Call) and getattr(node.func, 'attr', None) == 'as_view':
+                    view = eval(compile(ast.Expression(node.func.value), str(urls), 'eval'), vars(module))
+                    if view.__module__.startswith('api.') and not view.__module__.startswith(IGNORED_VIEW_MODULES):
+                        routed.add(view)
+        missing = {view_path(view) for view in routed - set(VIEW_CLASSES)}
+        assert not missing, f'Routed views the permission audit does not see: {missing}'
+
+    def test_routes_without_permission_classes_are_known(self):
+        assert [name for name, _ in get_unaudited_routes()] == ['waffle.views.waffle_json', 'waffle.views.wafflejs']
 
     def test_view_classes_have_approved_authorization_permission_class(self):
         uncovered = [view for view in VIEW_CLASSES if not classify_view(view)]
