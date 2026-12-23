@@ -373,7 +373,7 @@ class NodeLinksShowIfVersion(ShowIfVersion):
 class ProjectCreationNotAllowed(permissions.BasePermission):
 
     def has_permission(self, request, view):
-        if request.method == 'POST' and waffle.flag_is_active(request, features.PREVENT_PROJECT_CREATION):
+        if request.method == 'POST':
             raise exceptions.MethodNotAllowed(request.method, detail='Project creation is currently disabled.')
         return True
 
