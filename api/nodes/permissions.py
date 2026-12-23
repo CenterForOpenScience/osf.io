@@ -373,7 +373,7 @@ class NodeLinksShowIfVersion(ShowIfVersion):
 class ProjectCreationNotAllowed(permissions.BasePermission):
 
     def has_permission(self, request, view):
-        if request.method == 'POST':
+        if request.method == 'POST' and view.view_category != 'registrations':
             raise exceptions.MethodNotAllowed(request.method, detail='Project creation is currently disabled.')
         return True
 
