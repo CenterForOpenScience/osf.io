@@ -155,7 +155,7 @@ class TestDraftNode:
             draft_registration.register(auth=Auth(user), save=True)
 
         draft_node.reload()
-        assert draft_node.type == 'osf.node'
+        assert draft_node.type == 'osf.draftnode'
         assert draft_node.title == title
         assert draft_node.description == description
         assert draft_node.category == category

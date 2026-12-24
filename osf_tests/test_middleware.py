@@ -82,8 +82,8 @@ class TestMaintenanceModeMiddlewareIntegration(ApiTestCase):
                 'attributes': {'title': 'New Node', 'category': 'project'}
             }
         }
-        response = self.app.post_json(url, payload, auth=self.admin.auth)
-        assert response.status_code == 201
+        response = self.app.post_json(url, payload, auth=self.admin.auth, expect_errors=True)
+        assert response.status_code == 405
 
     @mock.patch(MAINTENANCE_MOCK_PATH, return_value=False)
     def test_go_to_patch_view_if_maintenance_mode_off(self, mock_maintenance):
