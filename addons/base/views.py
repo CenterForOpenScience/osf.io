@@ -62,6 +62,7 @@ from osf.utils.download_telemetry import (
     never_breaks_downloads,
     record_download,
 )
+from osf.utils.download_usage import record_download_usage
 from osf.external.gravy_valet import request_helpers
 from website.profile.utils import get_profile_image_url
 from website.project import decorators
@@ -336,21 +337,26 @@ def get_auth(auth, **kwargs):
         waterbutler_settings = result.get_attribute('config')
         waterbutler_credentials = result.get_attribute('credentials')
 
+    from_mfr = _download_is_from_mfr(waterbutler_data)
     _enqueue_metrics(
         file_version=file_version,
         file_node=file_node,
         action=action,
         auth=auth,
-        from_mfr=_download_is_from_mfr(waterbutler_data),
+        from_mfr=from_mfr,
     )
 
     # Construct the response payload including the JWT
-    return _construct_payload(
+    payload = _construct_payload(
         auth=auth,
         resource=resource,
         credentials=waterbutler_credentials,
         waterbutler_settings=waterbutler_settings
     )
+
+    if _is_download(waterbutler_data) and not from_mfr:
+        _record_download_usage(waterbutler_data, resource, auth, file_node, file_version)
+    return payload
 
 
 def _decrypt_and_decode_jwt_payload():
@@ -525,6 +531,34 @@ def _enqueue_metrics(file_version, file_node, action, auth, from_mfr=False):
     elif action == 'download' and not from_mfr:
         file_signals.file_downloaded.send(auth=auth, fileversion=file_version, file_node=file_node)
     return
+
+
+def _is_download(waterbutler_data):
+    """A file or zip download, not metadata, a preview or the read side of a copy."""
+    # A copy needs the 'download' permission too, with intent 'copyfrom'. 'daz' is a folder as a zip.
+    # Without an intent, the action is all there is to go on.
+    return (
+        waterbutler_data.get('action') == 'download' and
+        waterbutler_data.get('intent') in (None, 'download', 'daz')
+    )
+
+
+@never_breaks_downloads
+def _record_download_usage(waterbutler_data, resource, auth, file_node, file_version):
+    """Count an allowed download in Redis for the excessive-downloads limits."""
+    if not flag_is_active(request, features.DOWNLOAD_USAGE):
+        return
+    metrics = waterbutler_data.get('metrics') or {}
+    record_download_usage(
+        resource_guid=resource._id,
+        file_id=getattr(file_node, '_id', None),
+        size_bytes=getattr(file_version, 'size', None),
+        user_guid=getattr(auth.user, '_id', None),
+        # WaterButler passes on the X-Forwarded-For it got, and the client is found in it the
+        # same way as for the download telemetry, past the proxies in front of WaterButler
+        ip=get_client_ip(None, metrics.get('forwarded_for')),
+        user_agent=metrics.get('user_agent') or '',
+    )
 
 
 def _construct_payload(auth, resource, credentials, waterbutler_settings):
