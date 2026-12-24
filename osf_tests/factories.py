@@ -20,6 +20,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.utils import IntegrityError
 from faker import Factory, Faker
 from waffle.models import Flag, Sample, Switch
+from osf.models.archive import ArchiveJob
 from osf.utils import permissions
 from website.archiver import ARCHIVER_SUCCESS
 from website.settings import FAKE_EMAIL_NAME, FAKE_EMAIL_DOMAIN
@@ -452,13 +453,18 @@ class RegistrationFactory(BaseNodeFactory):
             reg = register()
             add_approval_step(reg)
         if not archive:
-            with patch.object(reg.archive_job, 'archive_tree_finished', Mock(return_value=True)):
-                archive_job = reg.archive_job
-                archive_job.status = ARCHIVER_SUCCESS
-                archive_job.done = True
+            archive_job = reg.archive_job
+            if archive_job is not None:
+                with patch.object(archive_job, 'archive_tree_finished', Mock(return_value=True)):
+                    archive_job.status = ARCHIVER_SUCCESS
+                    archive_job.done = True
+                    archive_job.save()
+            else:
+                archive_job = ArchiveJob(src_node=project, dst_node=reg, initiator=project.creator)
                 archive_job.save()
-                reg.sanction.state = Sanction.APPROVED
-                reg.sanction.save()
+
+            reg.sanction.state = Sanction.APPROVED
+            reg.sanction.save()
         if is_public:
             reg.is_public = True
         reg.files_count = reg.registered_from.files.filter(deleted_on__isnull=True).count()
