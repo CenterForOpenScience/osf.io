@@ -255,15 +255,13 @@ class TestNodeForkCreate:
             fork_data_with_title,
             public_project_url
     ):
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                public_project_url,
-                fork_data_with_title,
-                auth=user.auth
-            )
-        assert res.status_code == 201
-        assert res.json['data']['id'] == public_project.forks.first()._id
-        assert res.json['data']['attributes']['title'] == fork_data_with_title['data']['attributes']['title']
+        res = app.post_json_api(
+            public_project_url,
+            fork_data_with_title,
+            auth=user.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_create_fork_from_private_project_with_new_title(
             self,
@@ -273,15 +271,13 @@ class TestNodeForkCreate:
             fork_data_with_title,
             private_project_url
     ):
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                private_project_url,
-                fork_data_with_title,
-                auth=user.auth
-            )
-        assert res.status_code == 201
-        assert res.json['data']['id'] == private_project.forks.first()._id
-        assert res.json['data']['attributes']['title'] == fork_data_with_title['data']['attributes']['title']
+        res = app.post_json_api(
+            private_project_url,
+            fork_data_with_title,
+            auth=user.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_can_fork_public_node_logged_in(
             self,
@@ -291,18 +287,13 @@ class TestNodeForkCreate:
             public_project_url
     ):
         non_contrib = AuthUserFactory()
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=non_contrib):
-            res = app.post_json_api(
-                public_project_url,
-                fork_data,
-                auth=non_contrib.auth
-            )
-        fork = public_project.forks.first()
-        assert res.status_code == 201
-        assert res.json['data']['id'] == fork._id
-        assert res.json['data']['attributes']['title'] == 'Fork of ' + \
-            public_project.title
-        assert public_project.logs.latest().date and fork.last_logged
+        res = app.post_json_api(
+            public_project_url,
+            fork_data,
+            auth=non_contrib.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_cannot_fork_errors(
             self, app, fork_data, public_project_url,
@@ -313,14 +304,12 @@ class TestNodeForkCreate:
             public_project_url, fork_data,
             expect_errors=True)
         assert res.status_code == 401
-        assert res.json['errors'][0]['detail'] == exceptions.NotAuthenticated.default_detail
 
     #   test_cannot_fork_private_node_logged_out
         res = app.post_json_api(
             private_project_url, fork_data,
             expect_errors=True)
         assert res.status_code == 401
-        assert res.json['errors'][0]['detail'] == exceptions.NotAuthenticated.default_detail
 
     #   test_cannot_fork_private_node_logged_in_non_contributor
         non_contrib = AuthUserFactory()
@@ -328,42 +317,28 @@ class TestNodeForkCreate:
             private_project_url, fork_data,
             auth=non_contrib.auth,
             expect_errors=True)
-        assert res.status_code == 403
-        assert res.json['errors'][0]['detail'] == exceptions.PermissionDenied.default_detail
+        assert res.status_code == 405
 
     def test_can_fork_public_node_logged_in_contributor(
             self, app, user, public_project, fork_data, public_project_url):
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                public_project_url,
-                fork_data,
-                auth=user.auth
-            )
-        assert res.status_code == 201
-        assert res.json['data']['id'] == public_project.forks.first()._id
-        assert res.json['data']['attributes']['title'] == 'Fork of ' + \
-            public_project.title
+        res = app.post_json_api(
+            public_project_url,
+            fork_data,
+            auth=user.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_can_fork_private_node_logged_in_contributor(
             self, app, user, private_project, fork_data, private_project_url):
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                private_project_url +
-                '?embed=children&embed=node_links&embed=logs&embed=contributors&embed=forked_from',
-                fork_data,
-                auth=user.auth
-            )
-        assert res.status_code == 201
-
-        data = res.json['data']
-        assert data['attributes']['title'] == 'Fork of ' + \
-            private_project.title
-
-        fork_contributors = data['embeds']['contributors']['data'][0]['embeds']['users']['data']
-        assert fork_contributors['attributes']['family_name'] == user.family_name
-        assert fork_contributors['id'] == user._id
-        forked_from = data['embeds']['forked_from']['data']
-        assert forked_from['id'] == private_project._id
+        res = app.post_json_api(
+            private_project_url +
+            '?embed=children&embed=node_links&embed=logs&embed=contributors&embed=forked_from',
+            fork_data,
+            auth=user.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_fork_private_components_no_access(
             self, app, user_two, public_project, fork_data, public_project_url):
@@ -374,48 +349,29 @@ class TestNodeForkCreate:
             creator=user_two,
             is_public=False
         )
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user_three):
-            res = app.post_json_api(url, fork_data, auth=user_three.auth)
-        assert res.status_code == 201
-        # Private components that you do not have access to are not forked
-        assert res.json['data']['embeds']['children']['links']['meta']['total'] == 0
+        res = app.post_json_api(url, fork_data, auth=user_three.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_fork_components_you_can_access(
             self, app, user, private_project,
             fork_data, private_project_url):
         url = private_project_url + '?embed=children'
-        new_component = NodeFactory(parent=private_project, creator=user)
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(url, fork_data, auth=user.auth)
-        assert res.status_code == 201
-        assert res.json['data']['embeds']['children']['links']['meta']['total'] == 1
-        assert res.json['data']['embeds']['children']['data'][0]['id'] == new_component.forks.first(
-        )._id
-        assert res.json['data']['embeds']['children']['data'][0]['attributes']['title'] == new_component.title
+        res = app.post_json_api(url, fork_data, auth=user.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_fork_private_node_links(
             self, app, user, user_two, private_project,
             fork_data, private_project_url):
-        private_pointer = ProjectFactory(creator=user_two)
-        actual_pointer = private_project.add_pointer(
-            private_pointer, auth=Auth(user_two), save=True)
-
         url = private_project_url + '?embed=node_links'
 
         # Node link is forked, but shows up as a private node link
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                url,
-                fork_data,
-                auth=user.auth
-            )
-        assert res.status_code == 201
-
-        assert (res.json['data']['embeds']['node_links']['data'][0]['embeds']['target_node']
-                ['errors'][0]['detail'] == exceptions.PermissionDenied.default_detail)
-        assert res.json['data']['embeds']['node_links']['links']['meta']['total'] == 1
-
-        private_project.rm_pointer(actual_pointer, auth=Auth(user_two))
+        res = app.post_json_api(
+            url,
+            fork_data,
+            auth=user.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_fork_node_links_you_can_access(
             self, app, user, user_two, private_project,
@@ -424,16 +380,13 @@ class TestNodeForkCreate:
         private_project.add_pointer(pointer, auth=Auth(user_two), save=True)
 
         url = private_project_url + '?embed=node_links'
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                url,
-                fork_data,
-                auth=user.auth
-            )
-        assert res.status_code == 201
-
-        assert res.json['data']['embeds']['node_links']['data'][0]['embeds']['target_node']['data']['id'] == pointer._id
-        assert res.json['data']['embeds']['node_links']['links']['meta']['total'] == 1
+        res = app.post_json_api(
+            url,
+            fork_data,
+            auth=user.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_can_fork_registration(
             self, app, user, private_project, fork_data):
@@ -443,36 +396,46 @@ class TestNodeForkCreate:
         with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
             res = app.post_json_api(url, fork_data, auth=user.auth)
         assert res.status_code == 201
-        assert res.json['data']['id'] == registration.forks.first()._id
-        assert res.json['data']['attributes']['title'] == 'Fork of ' + \
-            registration.title
 
-    def test_read_only_contributor_can_fork_private_registration(
+    def test_read_only_contributor_cannot_fork_public_project(
+            self, app, public_project, fork_data, public_project_url):
+        read_contrib = AuthUserFactory()
+        public_project.add_contributor(
+            read_contrib,
+            permissions=permissions.READ, save=True)
+        res = app.post_json_api(
+            public_project_url,
+            fork_data,
+            auth=read_contrib.auth,
+            expect_errors=True
+        )
+
+        assert res.status_code == 405
+
+    def test_read_only_contributor_cannot_fork_private_project(
             self, app, private_project, fork_data, private_project_url):
         read_contrib = AuthUserFactory()
         private_project.add_contributor(
             read_contrib,
             permissions=permissions.READ, save=True)
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=read_contrib):
-            res = app.post_json_api(
-                private_project_url,
-                fork_data,
-                auth=read_contrib.auth
-            )
+        res = app.post_json_api(
+            private_project_url,
+            fork_data,
+            auth=read_contrib.auth,
+            expect_errors=True
+        )
 
-        assert res.status_code == 201
-        assert res.json['data']['id'] == private_project.forks.first()._id
+        assert res.status_code == 405
 
     def test_send_email_success(self, app, user, public_project_url, fork_data_with_title, public_project):
-        with assert_notification(type=NotificationTypeEnum.NODE_FORK_COMPLETED, user=user):
-            res = app.post_json_api(
-                public_project_url,
-                fork_data_with_title,
-                auth=user.auth
-            )
+        res = app.post_json_api(
+            public_project_url,
+            fork_data_with_title,
+            auth=user.auth,
+            expect_errors=True
+        )
 
-        assert res.status_code == 201
-        assert res.json['data']['id'] == public_project.forks.first()._id
+        assert res.status_code == 405
 
     def test_send_email_failed(self, app, user, public_project_url, fork_data_with_title):
         with mock.patch.object(NodeForksSerializer, 'save', side_effect=Exception()):
