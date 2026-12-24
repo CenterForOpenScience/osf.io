@@ -554,7 +554,9 @@ def _record_download_usage(waterbutler_data, resource, auth, file_node, file_ver
         file_id=getattr(file_node, '_id', None),
         size_bytes=getattr(file_version, 'size', None),
         user_guid=getattr(auth.user, '_id', None),
-        ip=metrics.get('ip'),
+        # WaterButler passes on the X-Forwarded-For it got, and the client is found in it the
+        # same way as for the download telemetry, past the proxies in front of WaterButler
+        ip=get_client_ip(None, metrics.get('forwarded_for')),
         user_agent=metrics.get('user_agent') or '',
     )
 

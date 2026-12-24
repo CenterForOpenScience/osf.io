@@ -53,13 +53,13 @@ def record_download_usage(resource_guid, file_id=None, size_bytes=None, user_gui
     """Add one download to the current window of every bucket it has a key for.
 
     ``size_bytes`` is None when the size isn't known before the download (zips, add-on
-    storage), and then only the request buckets count it. ``ip`` is None until WaterButler
-    sends the client's address.
+    storage), and then only the request buckets count it. ``ip`` only counts when it's a
+    public address.
     """
     anonymous = not user_guid
     keys = {
         'user_guid': user_guid,
-        'ip': _valid_ip(ip) if anonymous else None,
+        'ip': _public_ip(ip) if anonymous else None,
         'user_agent': (user_agent or '')[:MAX_USER_AGENT_LENGTH] if anonymous else None,
         'resource_guid': resource_guid,
         'file_id': file_id,
@@ -78,9 +78,15 @@ def record_download_usage(resource_guid, file_id=None, size_bytes=None, user_gui
     pipeline.execute()
 
 
-def _valid_ip(value):
-    """``value`` as a normalized address, or None if it isn't one."""
+def _public_ip(value):
+    """``value`` as a normalized public address, or None.
+
+    A private or other non-public address can't be the client's. It's one of our own hops or
+    services, there when the client's address was lost on the way in, and counting it would
+    put every anonymous download behind it on one key.
+    """
     try:
-        return str(ipaddress.ip_address((value or '').strip()))
+        ip = ipaddress.ip_address((value or '').strip())
     except ValueError:
         return None
+    return str(ip) if ip.is_global else None

@@ -64,12 +64,12 @@ class TestRecordDownloadUsage:
 
     def test_anonymous_download_is_counted_by_ip_user_agent_resource_and_file(self, pipeline):
         record_download_usage(
-            resource_guid='abcde', file_id='f1', size_bytes=2048, ip='203.0.113.7', user_agent='curl/8.5',
+            resource_guid='abcde', file_id='f1', size_bytes=2048, ip='1.2.3.4', user_agent='curl/8.5',
         )
 
         assert counted(pipeline) == {
-            ('requests_by_ip', '203.0.113.7'): 1,
-            ('bytes_by_ip', '203.0.113.7'): 2048,
+            ('requests_by_ip', '1.2.3.4'): 1,
+            ('bytes_by_ip', '1.2.3.4'): 2048,
             ('requests_by_user_agent', 'curl/8.5'): 1,
             ('requests_by_resource', 'abcde'): 1,
             ('bytes_by_resource', 'abcde'): 2048,
@@ -80,7 +80,7 @@ class TestRecordDownloadUsage:
     def test_logged_in_download_is_counted_by_user_not_ip_or_user_agent(self, pipeline):
         record_download_usage(
             resource_guid='abcde', file_id='f1', size_bytes=2048, user_guid='u1234',
-            ip='203.0.113.7', user_agent='curl/8.5',
+            ip='1.2.3.4', user_agent='curl/8.5',
         )
 
         assert counted(pipeline) == {
@@ -92,10 +92,10 @@ class TestRecordDownloadUsage:
         }
 
     def test_unknown_size_counts_requests_only(self, pipeline):
-        record_download_usage(resource_guid='abcde', ip='203.0.113.7')
+        record_download_usage(resource_guid='abcde', ip='1.2.3.4')
 
         assert counted(pipeline) == {
-            ('requests_by_ip', '203.0.113.7'): 1,
+            ('requests_by_ip', '1.2.3.4'): 1,
             ('requests_by_resource', 'abcde'): 1,
         }
 
@@ -105,10 +105,18 @@ class TestRecordDownloadUsage:
 
         assert counted(pipeline) == {('requests_by_resource', 'abcde'): 1}
 
-    def test_ipv6_is_normalized(self, pipeline):
-        record_download_usage(resource_guid='abcde', ip='2001:DB8::0001')
+    @pytest.mark.parametrize('ip', [
+        '10.0.0.5', '172.16.0.1', '192.168.1.10', '127.0.0.1', '100.64.0.1', '203.0.113.7', '::1', 'fd00::1',
+    ])
+    def test_address_that_is_not_public_is_left_out(self, pipeline, ip):
+        record_download_usage(resource_guid='abcde', ip=ip)
 
-        assert ('requests_by_ip', '2001:db8::1') in counted(pipeline)
+        assert counted(pipeline) == {('requests_by_resource', 'abcde'): 1}
+
+    def test_ipv6_is_normalized(self, pipeline):
+        record_download_usage(resource_guid='abcde', ip='2A00:1450:4001:080B:0000:0000:0000:200E')
+
+        assert ('requests_by_ip', '2a00:1450:4001:80b::200e') in counted(pipeline)
 
     def test_long_user_agent_is_cut(self, pipeline):
         record_download_usage(resource_guid='abcde', user_agent='x' * 1000)
@@ -197,15 +205,16 @@ class TestFileAuthDownloadUsage(OsfTestCase):
             user_agent='PytestClient/1.0',
         )
 
-    def test_anonymous_download_passes_on_the_ip_waterbutler_sends(self):
-        url = self.build_url(metrics={'user_agent': 'curl/8.5', 'ip': '203.0.113.7'})
+    def test_anonymous_download_passes_on_the_client_address_from_the_forwarded_chain(self):
+        # The left end comes from the client and can say anything, the right end is our own proxy
+        url = self.build_url(metrics={'user_agent': 'curl/8.5', 'forwarded_for': '9.9.9.9, 1.2.3.4, 10.0.0.5'})
 
         res = self.get(url)
 
         assert res.status_code == 200
         kwargs = self.record.call_args.kwargs
         assert kwargs['user_guid'] is None
-        assert kwargs['ip'] == '203.0.113.7'
+        assert kwargs['ip'] == '1.2.3.4'
         assert kwargs['user_agent'] == 'curl/8.5'
 
     def test_zip_is_counted_without_a_file_or_size(self):
