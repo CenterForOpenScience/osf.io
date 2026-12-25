@@ -32,7 +32,7 @@ from admin_tests.utilities import setup_view, setup_log_view, setup_form_view
 from admin.users import views
 from admin.users.forms import UserSearchForm, MergeUserForm
 from api_tests.share._utils import mock_update_share
-from osf.models.admin_log_entry import AdminLogEntry
+from osf.models.admin_log_entry import AdminLogEntry, USER_EMAIL_ADDED
 from tests.utils import assert_notification, capture_notifications
 from osf.models.notification_type import NotificationTypeEnum
 
@@ -1005,3 +1005,94 @@ class TestAdminSpamOverridesProtection(AdminTestCase):
     def test_admin_can_mark_ham_user_spam(self):
         self._post(self.ham)
         assert self.ham.is_spam
+
+
+class TestUserAddEmail(AdminTestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = UserFactory()
+        self.staff = UserFactory()
+        self.staff.user_permissions.add(Permission.objects.get(codename='change_osfuser'))
+
+    def post(self, email, staff=None):
+        request = RequestFactory().post(
+            reverse('users:add-email', kwargs={'guid': self.user._id}),
+            data={'new_email': email},
+        )
+        request.user = staff or self.staff
+        patch_messages(request)
+        response = views.UserAddEmailView.as_view()(request, guid=self.user._id)
+        self.user.refresh_from_db()
+        return response, [str(message) for message in request._messages]
+
+    def assert_rejected(self, email, expected_message):
+        with capture_notifications(expect_none=True):
+            response, sent_messages = self.post(email)
+        assert response.status_code == 302
+        assert expected_message in sent_messages[0]
+        assert self.user.unconfirmed_emails == []
+
+    def test_no_user_permissions_raises_error(self):
+        with self.assertRaises(PermissionDenied):
+            self.post('new@mysite.org', staff=UserFactory())
+
+    def test_sends_confirmation_and_keeps_email_unconfirmed(self):
+        with capture_notifications() as notifications:
+            response, _ = self.post('New@MySite.org')
+
+        assert response.status_code == 302
+        assert self.user.unconfirmed_emails == ['new@mysite.org']
+        assert not self.user.emails.filter(address='new@mysite.org').exists()
+        assert len(notifications['emits']) == 1
+        assert notifications['emits'][0]['type'] == NotificationTypeEnum.USER_CONFIRM_EMAIL
+        assert notifications['emits'][0]['kwargs']['destination_address'] == 'new@mysite.org'
+        assert AdminLogEntry.objects.filter(action_flag=USER_EMAIL_ADDED).count() == 1
+
+    def test_resubmit_replaces_token(self):
+        with capture_notifications():
+            self.post('new@mysite.org')
+        first_tokens = set(self.user.email_verifications)
+        with capture_notifications():
+            self.post('new@mysite.org')
+
+        assert self.user.unconfirmed_emails == ['new@mysite.org']
+        assert set(self.user.email_verifications) != first_tokens
+
+    def test_invalid_email(self):
+        self.assert_rejected('not-an-email', 'valid email')
+
+    def test_blocked_domain(self):
+        NotableDomain.objects.create(domain='blocked.com', note=NotableDomain.Note.EXCLUDE_FROM_ACCOUNT_CREATION_AND_CONTENT)
+        self.assert_rejected('new@blocked.com', 'is blocked')
+
+    def test_email_already_on_account(self):
+        self.assert_rejected(self.user.username, 'already on this account')
+
+    def test_email_on_another_account(self):
+        other = UserFactory()
+        self.assert_rejected(other.username, other._id)
+
+    def test_inactive_user(self):
+        self.user.deactivate_account()
+        self.user.save()
+        self.assert_rejected('new@mysite.org', 'not active')
+
+    def test_pending_email_statuses(self):
+        for address in ('waiting@mysite.org', 'clicked@mysite.org', 'expired@mysite.org'):
+            self.user.add_unconfirmed_email(address)
+        for verification in self.user.email_verifications.values():
+            if verification['email'] == 'clicked@mysite.org':
+                verification['confirmed'] = True
+            if verification['email'] == 'expired@mysite.org':
+                verification['expiration'] = timezone.now() - timedelta(days=1)
+        self.user.save()
+        self.user.refresh_from_db()
+
+        pending = views.UserView().get_pending_emails(self.user)
+
+        assert {item['address']: item['status'] for item in pending} == {
+            'waiting@mysite.org': 'Awaiting link click',
+            'clicked@mysite.org': 'Link clicked, awaiting approval in OSF',
+            'expired@mysite.org': 'Expired',
+        }
+        assert all(set(item) == {'address', 'status'} for item in pending)
