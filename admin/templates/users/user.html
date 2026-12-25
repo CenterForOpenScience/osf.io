@@ -160,6 +160,12 @@
                                 {% endif %}
                             </li>
                         {% endfor %}
+                        {% for pending in pending_emails %}
+                            <li>
+                                {{ pending.address }} <em>(pending: {{ pending.status }})</em>
+                            </li>
+                        {% endfor %}
+                        {% include "users/add_email.html" with user=user %}
                     </td>
                 </tr>
                 <tr>
