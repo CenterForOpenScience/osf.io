@@ -17,5 +17,9 @@ class UserSearchForm(forms.Form):
     orcid = forms.CharField(label='orcid', required=False)
 
 
+class AddEmailForm(forms.Form):
+    new_email = forms.EmailField(label='New email')
+
+
 class MergeUserForm(forms.Form):
     user_guid_to_be_merged = forms.CharField(label='user_guid_to_be_merged', min_length=5, max_length=5, required=True)  # TODO: Move max to 6 when needed

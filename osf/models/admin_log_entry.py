@@ -48,6 +48,7 @@ FILE_VERSION_REMOVED = 101
 
 USER_EXTERNAL_IDENTITY_REMOVED = 102
 EXTERNAL_IDENTITY_CONNECTED = 103
+USER_EMAIL_ADDED = 104
 
 
 def external_identity_connected_log_message(provider, external_id):

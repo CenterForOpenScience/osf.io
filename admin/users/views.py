@@ -15,15 +15,18 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 from django.core.paginator import Paginator
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
-from osf.exceptions import UserStateError
+from osf.exceptions import BlockedEmailError, UserStateError
 from osf.models.base import Guid
+from osf.models.user import Email
 from osf.models.registrations import DraftRegistration
 from osf.models.user import OSFUser
 from osf.models.spam import SpamStatus
 from osf.models.notification_type import NotificationTypeEnum
 from framework.auth import get_user
 from framework.auth.core import generate_verification_key
+from framework.auth.views import send_confirm_email
 from osf.models.institution import Institution
 
 from website.search import search
@@ -34,6 +37,7 @@ from osf.models.admin_log_entry import (
     update_admin_log,
     USER_2_FACTOR,
     USER_EMAILED,
+    USER_EMAIL_ADDED,
     USER_REMOVED,
     USER_RESTORED,
     USER_GDPR_DELETED,
@@ -49,6 +53,7 @@ from osf.models.admin_log_entry import (
 )
 
 from admin.users.forms import (
+    AddEmailForm,
     EmailResetForm,
     UserSearchForm,
     MergeUserForm
@@ -116,6 +121,7 @@ class UserView(UserMixin, GuidView):
             'user': user,
             'twofactor': user.get_addon('twofactor'),
             'external_identities': self.get_external_identities(user),
+            'pending_emails': self.get_pending_emails(user),
             'form': EmailResetForm(
                 initial={
                     'emails': [(r, r) for r in user.emails.values_list('address', flat=True)],
@@ -123,6 +129,23 @@ class UserView(UserMixin, GuidView):
             )
         })
         return context
+
+    def get_pending_emails(self, user):
+        """Unconfirmed emails and their progress. Tokens are deliberately left out."""
+        confirmed_addresses = set(user.emails.values_list('address', flat=True))
+        pending = []
+        for verification in (user.email_verifications or {}).values():
+            if verification['email'] in confirmed_addresses:
+                continue
+            expiration = verification.get('expiration')
+            if not expiration or expiration < timezone.now():
+                status = 'Expired'
+            elif verification.get('confirmed'):
+                status = 'Link clicked, awaiting approval in OSF'
+            else:
+                status = 'Awaiting link click'
+            pending.append({'address': verification['email'], 'status': status})
+        return pending
 
     def get_external_identities(self, user):
         connected_at_by_message = dict(
@@ -644,6 +667,58 @@ class ResetPasswordView(UserMixin, View):
         )
 
         return redirect(self.get_success_url())
+
+
+class UserAddEmailView(UserMixin, View):
+    permission_required = 'osf.change_osfuser'
+
+    def post(self, request, *args, **kwargs):
+        user = self.get_object()
+        form = AddEmailForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, 'Enter a valid email address.')
+            return redirect(self.get_success_url())
+
+        email = form.cleaned_data['new_email'].lower().strip()
+        error = self.get_rejection_reason(user, email)
+        if error:
+            messages.error(request, error)
+            return redirect(self.get_success_url())
+
+        try:
+            user.add_unconfirmed_email(email)
+        except BlockedEmailError:
+            messages.error(request, f'The domain of {email} is blocked.')
+            return redirect(self.get_success_url())
+        except ValidationError:
+            messages.error(request, 'Enter a valid email address.')
+            return redirect(self.get_success_url())
+        user.save()
+        send_confirm_email(user, email)
+
+        update_admin_log(
+            user_id=self.request.user.id,
+            object_id=user.pk,
+            object_repr='User',
+            message=f'Sent confirmation to add email {email} to user {user._id}',
+            action_flag=USER_EMAIL_ADDED
+        )
+        messages.success(request, f'Confirmation email sent to {email}. It will be added once the user confirms it.')
+        return redirect(self.get_success_url())
+
+    def get_rejection_reason(self, user, email):
+        if not user.is_active:
+            return f'Cannot add an email: account {user._id} is not active.'
+        if user.emails.filter(address=email).exists():
+            return f'{email} is already on this account.'
+
+        email_record = Email.objects.filter(address=email).first()
+        other_user = email_record.user if email_record else OSFUser.objects.filter(
+            username=email, is_registered=True
+        ).exclude(pk=user.pk).first()
+        if other_user:
+            return f'{email} belongs to account {other_user._id}. Use Merge Account to combine the two.'
+        return None
 
 
 class UserReindexElastic(UserMixin, View):
