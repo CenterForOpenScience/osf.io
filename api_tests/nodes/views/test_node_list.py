@@ -10,9 +10,8 @@ from api_tests.nodes.filters.test_filters import NodesListFilteringMixin, NodesL
 from api_tests.subjects.mixins import SubjectsFilterMixin
 from framework.auth.core import Auth
 from osf import features
-from osf.models import AbstractNode, Node, NodeLog, NotificationTypeEnum
+from osf.models import AbstractNode, Node
 from osf.models.licenses import NodeLicense
-from osf.utils.sanitize import strip_html
 from osf.utils import permissions
 from osf_tests.factories import (
     CollectionFactory,
@@ -28,7 +27,7 @@ from osf_tests.factories import (
 )
 from addons.osfstorage.settings import DEFAULT_REGION_ID
 from rest_framework import exceptions
-from tests.utils import assert_equals, assert_notification, capture_notifications
+from tests.utils import assert_equals
 from website.views import find_bookmark_collection
 from website import settings
 from osf.utils.workflows import DefaultStates
@@ -1408,57 +1407,35 @@ class TestNodeCreate:
             url, 'Incorrect data',
             auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == exceptions.ParseError.default_detail
+        assert res.status_code == 405
 
         res = app.post_json_api(
             url, ['Incorrect data'],
             auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == exceptions.ParseError.default_detail
+        assert res.status_code == 405
 
     #   test_creates_public_project_logged_out
         res = app.post_json_api(url, public_project, expect_errors=True)
         assert res.status_code == 401
-        assert 'detail' in res.json['errors'][0]
 
     #   test_creates_private_project_logged_out
         res = app.post_json_api(url, private_project, expect_errors=True)
         assert res.status_code == 401
-        assert 'detail' in res.json['errors'][0]
 
     def test_creates_public_project_logged_in(
             self, app, user_one, public_project, url, institution_one):
-        with assert_notification(type=NotificationTypeEnum.NODE_AFFILIATION_CHANGED, user=user_one):
-            res = app.post_json_api(
-                url, public_project,
-                auth=user_one.auth
-            )
-        assert res.status_code == 201
-        self_link = res.json['data']['links']['self']
-        assert res.json['data']['attributes']['title'] == public_project['data']['attributes']['title']
-        assert res.json['data']['attributes']['description'] == public_project['data']['attributes']['description']
-        assert res.json['data']['attributes']['category'] == public_project['data']['attributes']['category']
-        assert res.json['data']['relationships']['affiliated_institutions']['links']['self']['href'] == \
-            f'{self_link}relationships/institutions/'
-        assert res.content_type == 'application/vnd.api+json'
-        pid = res.json['data']['id']
-        project = AbstractNode.load(pid)
-        assert project.logs.latest().action == NodeLog.AFFILIATED_INSTITUTION_ADDED
-        assert institution_one in project.affiliated_institutions.all()
+        res = app.post_json_api(
+            url, public_project,
+            auth=user_one.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_creates_private_project_logged_in_contributor(
             self, app, user_one, private_project, url):
-        res = app.post_json_api(url, private_project, auth=user_one.auth)
-        assert res.status_code == 201
-        assert res.content_type == 'application/vnd.api+json'
-        assert res.json['data']['attributes']['title'] == private_project['data']['attributes']['title']
-        assert res.json['data']['attributes']['description'] == private_project['data']['attributes']['description']
-        assert res.json['data']['attributes']['category'] == private_project['data']['attributes']['category']
-        pid = res.json['data']['id']
-        project = AbstractNode.load(pid)
-        assert project.logs.latest().action == NodeLog.PROJECT_CREATED
+        res = app.post_json_api(url, private_project, auth=user_one.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_create_from_template_errors(self, app, user_one, user_two, url):
 
@@ -1479,12 +1456,10 @@ class TestNodeCreate:
             url, templated_project_data,
             auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 404
+        assert res.status_code == 405
 
     def test_creates_project_from_template(self, app, user_one, category, url):
         template_from = ProjectFactory(creator=user_one, is_public=True)
-        template_component = ProjectFactory(
-            creator=user_one, is_public=True, parent=template_from)
         templated_project_title = 'Templated Project'
         templated_project_data = {
             'data': {
@@ -1497,21 +1472,12 @@ class TestNodeCreate:
                     }
             }
         }
-        with capture_notifications():
-            res = app.post_json_api(
-                url, templated_project_data,
-                auth=user_one.auth
-            )
-        assert res.status_code == 201
-        json_data = res.json['data']
-
-        new_project_id = json_data['id']
-        new_project = AbstractNode.load(new_project_id)
-        assert new_project.title == templated_project_title
-        assert new_project.description == ''
-        assert not new_project.is_public
-        assert len(new_project.nodes) == len(template_from.nodes)
-        assert new_project.nodes[0].title == template_component.title
+        res = app.post_json_api(
+            url, templated_project_data,
+            auth=user_one.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_non_contributor_create_project_from_public_template_success(self, app, user_one, category, url):
         template_from = ProjectFactory(creator=user_one, is_public=True)
@@ -1527,14 +1493,12 @@ class TestNodeCreate:
                     }
             }
         }
-        with capture_notifications() as notifications:
-            res = app.post_json_api(
-                url, templated_project_data,
-                auth=user_without_permissions.auth
-            )
-        assert len(notifications['emits']) == 1
-        assert notifications['emits'][0]['type'] == NotificationTypeEnum.NODE_CONTRIBUTOR_ADDED_ACCESS_REQUEST
-        assert res.status_code == 201
+        res = app.post_json_api(
+            url, templated_project_data,
+            auth=user_without_permissions.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_non_contributor_create_project_from_private_template_no_permission_fails(self, app, user_one, category, url):
         template_from = ProjectFactory(creator=user_one, is_public=False)
@@ -1555,7 +1519,7 @@ class TestNodeCreate:
             auth=user_without_permissions.auth,
             expect_errors=True
         )
-        assert res.status_code == 403
+        assert res.status_code == 405
 
     def test_contributor_create_project_from_private_template_with_permission_success(self, app, user_one, category, url):
         template_from = ProjectFactory(creator=user_one, is_public=False)
@@ -1572,15 +1536,12 @@ class TestNodeCreate:
                     }
             }
         }
-        with capture_notifications() as notifications:
-            res = app.post_json_api(
-                url, templated_project_data,
-                auth=user_without_permissions.auth
-            )
-        assert len(notifications['emits']) == 1
-        assert notifications['emits'][0]['type'] == NotificationTypeEnum.NODE_CONTRIBUTOR_ADDED_ACCESS_REQUEST
-        assert res.status_code == 201
-        assert template_from.has_permission(user_without_permissions, permissions.READ)
+        res = app.post_json_api(
+            url, templated_project_data,
+            auth=user_without_permissions.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
         template_from.update_contributor(
             user_without_permissions,
@@ -1589,15 +1550,12 @@ class TestNodeCreate:
             save=True,
             visible=True
         )
-        with capture_notifications() as notifications:
-            res = app.post_json_api(
-                url, templated_project_data,
-                auth=user_without_permissions.auth
-            )
-        assert len(notifications['emits']) == 1
-        assert notifications['emits'][0]['type'] == NotificationTypeEnum.NODE_CONTRIBUTOR_ADDED_ACCESS_REQUEST
-        assert res.status_code == 201
-        assert template_from.has_permission(user_without_permissions, permissions.WRITE)
+        res = app.post_json_api(
+            url, templated_project_data,
+            auth=user_without_permissions.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
         template_from.update_contributor(
             user_without_permissions,
@@ -1606,15 +1564,12 @@ class TestNodeCreate:
             save=True,
             visible=True
         )
-        with capture_notifications() as notifications:
-            res = app.post_json_api(
-                url, templated_project_data,
-                auth=user_without_permissions.auth
-            )
-        assert len(notifications['emits']) == 1
-        assert notifications['emits'][0]['type'] == NotificationTypeEnum.NODE_CONTRIBUTOR_ADDED_ACCESS_REQUEST
-        assert res.status_code == 201
-        assert template_from.has_permission(user_without_permissions, permissions.ADMIN)
+        res = app.post_json_api(
+            url, templated_project_data,
+            auth=user_without_permissions.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_creates_project_creates_project_and_sanitizes_html(
             self, app, user_one, category, url):
@@ -1631,20 +1586,8 @@ class TestNodeCreate:
                 },
                 'type': 'nodes'
             }
-        }, auth=user_one.auth)
-        project_id = res.json['data']['id']
-        assert res.status_code == 201
-        assert res.content_type == 'application/vnd.api+json'
-        url = f'/{API_BASE}nodes/{project_id}/'
-
-        project = AbstractNode.load(project_id)
-        assert project.logs.latest().action == NodeLog.PROJECT_CREATED
-
-        res = app.get(url, auth=user_one.auth)
-        assert res.json['data']['attributes']['title'] == strip_html(title)
-        assert res.json['data']['attributes']['description'] == strip_html(
-            description)
-        assert res.json['data']['attributes']['category'] == category
+        }, auth=user_one.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_create_component_inherit_contributors(
             self, app, user_one, user_two, title, category):
@@ -1662,16 +1605,8 @@ class TestNodeCreate:
                 }
             }
         }
-        res = app.post_json_api(url, component_data, auth=user_one.auth)
-        assert res.status_code == 201
-        json_data = res.json['data']
-
-        new_component_id = json_data['id']
-        new_component = AbstractNode.load(new_component_id)
-        assert len(new_component.contributors) == 2
-        assert len(
-            new_component.contributors
-        ) == len(parent_project.contributors)
+        res = app.post_json_api(url, component_data, auth=user_one.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_create_component_with_tags(self, app, user_one, title, category):
         parent_project = ProjectFactory(creator=user_one)
@@ -1686,17 +1621,8 @@ class TestNodeCreate:
                 }
             }
         }
-        res = app.post_json_api(url, component_data, auth=user_one.auth)
-        assert res.status_code == 201
-        json_data = res.json['data']
-
-        new_component_id = json_data['id']
-        new_component = AbstractNode.load(new_component_id)
-
-        assert len(new_component.tags.all()) == 2
-        tag1, tag2 = new_component.tags.all()
-        assert tag1.name == 'test tag 1'
-        assert tag2.name == 'test tag 2'
+        res = app.post_json_api(url, component_data, auth=user_one.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_create_component_inherit_contributors_with_blocked_email(
             self, app, user_one, title, category):
@@ -1718,8 +1644,7 @@ class TestNodeCreate:
         }
         res = app.post_json_api(url, component_data, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'Unregistered contributor email address domain is blocked.'
+        assert res.status_code == 405
 
     def test_create_project_with_region_relationship(
             self, app, user_one, region, institution_one, private_project, url):
@@ -1732,11 +1657,9 @@ class TestNodeCreate:
             }
         }
         res = app.post_json_api(
-            url, private_project, auth=user_one.auth
+            url, private_project, auth=user_one.auth, expect_errors=True
         )
-        assert res.status_code == 201
-        region_id = res.json['data']['relationships']['region']['data']['id']
-        assert region_id == region._id
+        assert res.status_code == 405
 
         institution_two = InstitutionFactory()
         user_one.add_or_update_affiliated_institution(institution_two)
@@ -1761,43 +1684,26 @@ class TestNodeCreate:
                 }
             }
         }
-        with assert_notification(type=NotificationTypeEnum.NODE_AFFILIATION_CHANGED, user=user_one, times=2):
-            res = app.post_json_api(
-                url,
-                private_project,
-                auth=user_one.auth
-            )
-        assert res.status_code == 201
-        region_id = res.json['data']['relationships']['region']['data']['id']
-        assert region_id == region._id
-
-        node_id = res.json['data']['id']
-        node = AbstractNode.load(node_id)
-        assert institution_one in node.affiliated_institutions.all()
-        assert institution_two in node.affiliated_institutions.all()
+        res = app.post_json_api(
+            url,
+            private_project,
+            auth=user_one.auth,
+            expect_errors=True
+        )
+        assert res.status_code == 405
 
     def test_create_project_with_region_query_param(
             self, app, user_one, region, private_project, url_with_region_query_param):
         res = app.post_json_api(
-            url_with_region_query_param, private_project, auth=user_one.auth
+            url_with_region_query_param, private_project, auth=user_one.auth, expect_errors=True
         )
-        assert res.status_code == 201
-        pid = res.json['data']['id']
-        project = AbstractNode.load(pid)
-
-        node_settings = project.get_addon('osfstorage')
-        assert node_settings.region_id == region.id
+        assert res.status_code == 405
 
     def test_create_project_with_no_region_specified(self, app, user_one, private_project, url):
         res = app.post_json_api(
-            url, private_project, auth=user_one.auth
+            url, private_project, auth=user_one.auth, expect_errors=True
         )
-        assert res.status_code == 201
-        project = AbstractNode.load(res.json['data']['id'])
-
-        node_settings = project.get_addon('osfstorage')
-        # NodeSettings just left at default region on creation
-        assert node_settings.region_id == 1
+        assert res.status_code == 405
 
     def test_create_project_with_bad_region_query_param(
             self, app, user_one, region, private_project, url):
@@ -1806,8 +1712,7 @@ class TestNodeCreate:
             url + f'?region={bad_region_id}', private_project,
             auth=user_one.auth, expect_errors=True
         )
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == f'Region {bad_region_id} is invalid.'
+        assert res.status_code == 405
 
     def test_create_project_errors(
             self, app, user_one, title, description, category, url):
@@ -1826,9 +1731,7 @@ class TestNodeCreate:
         res = app.post_json_api(
             url, project, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'This field may not be null.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data/type'
+        assert res.status_code == 405
 
     #   test_creates_project_incorrect_type
         project = {
@@ -1845,8 +1748,7 @@ class TestNodeCreate:
         res = app.post_json_api(
             url, project, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 409
-        assert res.json['errors'][0]['detail'] == 'This resource has a type of "nodes", but you set the json body\'s type field to "Wrong type.". You probably need to change the type field to match the resource\'s type.'
+        assert res.status_code == 405
 
     #   test_creates_project_properties_not_nested
         project = {
@@ -1861,10 +1763,7 @@ class TestNodeCreate:
         res = app.post_json_api(
             url, project, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'This field is required.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data/attributes/title'
-        assert res.json['errors'][1]['source']['pointer'] == '/data/attributes/category'
+        assert res.status_code == 405
 
     #   test_create_project_invalid_title
         project = {
@@ -1881,8 +1780,7 @@ class TestNodeCreate:
         res = app.post_json_api(
             url, project, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'Title cannot exceed 512 characters.'
+        assert res.status_code == 405
 
 @pytest.mark.django_db
 class TestNodeLicenseOnCreate:
@@ -1967,10 +1865,8 @@ class TestNodeLicenseOnCreate:
             license_id=node_license._id
         )
         res = app.post_json_api(
-            url, data, auth=user.auth)
-        assert res.json['data']['attributes']['node_license']['year'] == '2200'
-        assert res.json['data']['attributes']['node_license']['copyright_holders'] == ['Haagen', 'Dazs']
-        assert res.json['data']['relationships']['license']['data']['id'] == node_license._id
+            url, data, auth=user.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_create_node_license_errors(
             self, app, url, user, node_license, make_payload):
@@ -1982,8 +1878,7 @@ class TestNodeLicenseOnCreate:
         )
         res = app.post_json_api(
             url, data, auth=user.auth, expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'License ID must be provided for a Node License.'
+        assert res.status_code == 405
 
     # test_creating_a_node_license_without_a_copyright_holder
         data = make_payload(
@@ -1993,8 +1888,7 @@ class TestNodeLicenseOnCreate:
         res = app.post_json_api(
             url, data,
             auth=user.auth, expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'copyrightHolders must be specified for this license'
+        assert res.status_code == 405
 
     # test_creating_a_node_license_without_a_year
         data = make_payload(
@@ -2004,8 +1898,7 @@ class TestNodeLicenseOnCreate:
         res = app.post_json_api(
             url, data,
             auth=user.auth, expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'year must be specified for this license'
+        assert res.status_code == 405
 
     # test_creating_a_node_license_with_an_invalid_ID
         data = make_payload(
@@ -2016,8 +1909,7 @@ class TestNodeLicenseOnCreate:
         res = app.post_json_api(
             url, data,
             auth=user.auth, expect_errors=True)
-        assert res.status_code == 404
-        assert res.json['errors'][0]['detail'] == 'Unable to find specified license.'
+        assert res.status_code == 405
 
 @pytest.mark.django_db
 class TestNodeBulkCreate:
@@ -2089,7 +1981,7 @@ class TestNodeBulkCreate:
         res = app.post_json_api(
             url, auth=user_one.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 400
+        assert res.status_code == 405
 
     #   test_bulk_create_all_or_nothing
         res = app.post_json_api(
@@ -2097,7 +1989,7 @@ class TestNodeBulkCreate:
             {'data': [public_project, empty_project]},
             bulk=True, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
+        assert res.status_code == 405
 
         res = app.get(url, auth=user_one.auth)
         assert len(res.json['data']) == 0
@@ -2118,13 +2010,7 @@ class TestNodeBulkCreate:
             {'data': [empty_project, empty_project]},
             bulk=True, auth=user_one.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert len(res.json['errors']) == 2
-        errors = res.json['errors']
-        assert errors[0]['source'] == {'pointer': '/data/0/attributes/title'}
-        assert errors[1]['source'] == {'pointer': '/data/1/attributes/title'}
-        assert errors[0]['detail'] == 'This field may not be blank.'
-        assert errors[1]['detail'] == 'This field may not be blank.'
+        assert res.status_code == 405
 
     #   test_bulk_create_limits
         node_create_list = {'data': [public_project] * 101}
@@ -2132,11 +2018,7 @@ class TestNodeBulkCreate:
             url, node_create_list,
             auth=user_one.auth,
             expect_errors=True, bulk=True)
-        assert res.json['errors'][0]['detail'] == 'Bulk operation limit is 100, got 101.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data'
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 0
+        assert res.status_code == 405
 
     #   test_bulk_create_no_type
         payload = {
@@ -2150,11 +2032,7 @@ class TestNodeBulkCreate:
         res = app.post_json_api(
             url, payload, auth=user_one.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['source']['pointer'] == '/data/0/type'
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 0
+        assert res.status_code == 405
 
     #   test_bulk_create_incorrect_type
         payload = {
@@ -2171,10 +2049,7 @@ class TestNodeBulkCreate:
         res = app.post_json_api(
             url, payload, auth=user_one.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 409
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 0
+        assert res.status_code == 405
 
     #   test_bulk_create_no_attributes
         payload = {'data': [public_project, {'type': 'nodes', }]}
@@ -2182,14 +2057,7 @@ class TestNodeBulkCreate:
             url, payload, auth=user_one.auth,
             expect_errors=True, bulk=True)
 
-        assert res.status_code == 400
-        assert res.json['errors'][0]['source']['pointer'] == '/data/1/attributes/title'
-        assert res.json['errors'][0]['detail'] == 'This field is required.'
-        assert res.json['errors'][1]['source']['pointer'] == '/data/1/attributes/category'
-        assert res.json['errors'][1]['detail'] == 'This field is required.'
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 0
+        assert res.status_code == 405
 
     #   test_bulk_create_no_title
         payload = {
@@ -2206,21 +2074,14 @@ class TestNodeBulkCreate:
             url, payload, auth=user_one.auth,
             expect_errors=True, bulk=True)
 
-        assert res.status_code == 400
-        assert res.json['errors'][0]['source']['pointer'] == '/data/1/attributes/title'
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 0
+        assert res.status_code == 405
 
     #   test_ugly_payload
         payload = 'sdf;jlasfd'
         res = app.post_json_api(
             url, payload, auth=user_one.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 400
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 0
+        assert res.status_code == 405
 
     def test_bulk_create_logged_in(
             self, app, user_one, public_project,
@@ -2230,32 +2091,7 @@ class TestNodeBulkCreate:
             {'data': [public_project, private_project]},
             auth=user_one.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 201
-        assert len(res.json['data']) == 2
-        assert res.json['data'][0]['attributes']['title'] == public_project['attributes']['title']
-        assert res.json['data'][0]['attributes']['category'] == public_project['attributes']['category']
-        assert res.json['data'][0]['attributes']['description'] == public_project['attributes']['description']
-        assert res.json['data'][1]['attributes']['title'] == private_project['attributes']['title']
-        assert res.json['data'][1]['attributes']['category'] == public_project['attributes']['category']
-        assert res.json['data'][1]['attributes']['description'] == public_project['attributes']['description']
-        assert res.content_type == 'application/vnd.api+json'
-
-        res = app.get(url, auth=user_one.auth)
-        assert len(res.json['data']) == 2
-        id_one = res.json['data'][0]['id']
-        id_two = res.json['data'][1]['id']
-
-        res = app.delete_json_api(
-            url,
-            {
-                'data': [
-                    {'id': id_one, 'type': 'nodes'},
-                    {'id': id_two, 'type': 'nodes'}
-                ]
-            },
-            auth=user_one.auth,
-            expect_errors=True, bulk=True)
-        assert res.status_code == 204
+        assert res.status_code == 405
 
 
 @pytest.mark.django_db

@@ -6,9 +6,10 @@ from unittest import mock
 
 import pytest
 from django.middleware import csrf
-from waffle.testutils import override_switch
+from waffle.testutils import override_flag, override_switch
 
 from framework.auth import cas
+from osf import features
 from website.util import api_v2_url
 from addons.twofactor.tests.utils import _valid_code
 from website.settings import API_DOMAIN, COOKIE_NAME
@@ -439,25 +440,20 @@ class TestCSRFValidation:
         return UserFactory()
 
     @pytest.fixture
-    def url(self):
-        return f'/{API_BASE}nodes/'
-
-    @pytest.fixture
     def csrf_token(self):
         return csrf._mask_cipher_secret(csrf._get_new_csrf_string())
 
-    @pytest.fixture
+    @pytest.fixture()
+    def node(self, user):
+        return ProjectFactory(creator=user)
+
+    @pytest.fixture()
+    def url(self, node):
+        return f'/{API_BASE}nodes/{node._id}/addons/box/'
+
+    @pytest.fixture()
     def payload(self):
-        return {
-            'data': {
-                'type': 'nodes',
-                'attributes': {
-                    'title': 'Test',
-                    'description': 'Test',
-                    'category': 'data'
-                }
-            }
-        }
+        return {'data': {'id': 'box', 'type': 'node_addons', 'attributes': {}}}
 
     @pytest.fixture(autouse=True)
     def set_session_cookie(self, user, app):
@@ -465,21 +461,23 @@ class TestCSRFValidation:
         app.set_cookie(COOKIE_NAME, session_cookie.decode())
 
     def test_waffle_switch_inactive_does_not_enforce_csrf(self, app, url, payload):
-        with override_switch('enforce_csrf', active=False):
-            res = app.post_json_api(
-                url,
-                payload,
-                expect_errors=True
-            )
+        with override_flag(features.PROJECT_READ_ONLY, active=False):
+            with override_switch('enforce_csrf', active=False):
+                res = app.post_json_api(
+                    url,
+                    payload,
+                    expect_errors=True
+                )
         assert res.status_code == 201
 
     def test_post_no_csrf_cookie(self, app, url, payload):
-        with override_switch('enforce_csrf', active=True):
-            res = app.post_json_api(
-                url,
-                payload,
-                expect_errors=True
-            )
+        with override_flag(features.PROJECT_READ_ONLY, active=True):
+            with override_switch('enforce_csrf', active=True):
+                res = app.post_json_api(
+                    url,
+                    payload,
+                    expect_errors=True
+                )
         assert res.status_code == 403
         assert csrf.REASON_NO_CSRF_COOKIE in res.json['errors'][0]['detail']
 

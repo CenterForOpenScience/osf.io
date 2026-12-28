@@ -1,15 +1,12 @@
 import pytest
 from framework.auth.core import Auth
-from waffle.testutils import override_flag
 
 from api_tests.utils import disconnected_from_listeners
-from osf import features
 from osf.models import (
     DraftNode,
     Registration,
     DraftRegistration,
     NodeLicense,
-    NodeLog,
 )
 from osf.exceptions import NodeStateError
 from osf.utils.permissions import READ, WRITE, ADMIN
@@ -137,6 +134,7 @@ class TestDraftNode:
 
     def test_register_draft_node(self, user, draft_node, draft_registration):
         assert draft_node.type == 'osf.draftnode'
+        draft_registration = DraftRegistrationFactory(branched_from=draft_node)
 
         with disconnected_from_listeners(after_create_registration):
             registration = draft_node.register_node(get_default_metaschema(), Auth(user), draft_registration, None)
@@ -144,9 +142,8 @@ class TestDraftNode:
         assert type(registration) is Registration
         assert draft_node._id != registration._id
         draft_node.reload()
-        assert draft_node.type == 'osf.node'
-        assert len(draft_node.logs.all()) == 1
-        assert draft_node.logs.first().action == NodeLog.PROJECT_CREATED_FROM_DRAFT_REG
+        # draft node doesn't convert to a new node
+        assert draft_node.type == 'osf.draftnode'
 
     def test_draft_registration_fields_are_copied_back_to_draft_node(self, user, institution,
             subject, write_contrib, title, description, category, license, make_complex_draft_registration):
@@ -157,7 +154,7 @@ class TestDraftNode:
             draft_registration.register(auth=Auth(user), save=True)
 
         draft_node.reload()
-        assert draft_node.type == 'osf.node'
+        assert draft_node.type == 'osf.draftnode'
         assert draft_node.title == title
         assert draft_node.description == description
         assert draft_node.category == category
@@ -205,18 +202,17 @@ class TestDraftNode:
         with pytest.raises(NodeStateError):
             draft_node.set_privacy('public', save=True)
 
-    def test_draft_node_stays_draft_node_when_prevent_project_creation_flag_active(self, user):
+    def test_draft_node_stays_draft_node_without_prevent_project_creation_flag(self, user):
         with capture_notifications():
             draft_reg = DraftRegistration.create_from_node(
                 user=user,
                 schema=get_default_metaschema(),
             )
         draft_node = draft_reg.branched_from
-        with override_flag(features.PREVENT_PROJECT_CREATION, active=True):
-            with disconnected_from_listeners(after_create_registration):
-                registration = draft_node.register_node(
-                    get_default_metaschema(), Auth(user), draft_reg
-                )
+        with disconnected_from_listeners(after_create_registration):
+            registration = draft_node.register_node(
+                get_default_metaschema(), Auth(user), draft_reg
+            )
 
         draft_node.reload()
         assert draft_node.type == 'osf.draftnode'

@@ -275,8 +275,7 @@ class TestNodeTags:
         res = app.post_json_api(
             url, payload, auth=user.auth,
             expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'Expected a list of items but got type "dict".'
+        assert res.status_code == 405
 
     def test_tags_patch_object_instead_of_list(
             self, app, user, payload_public, url_public):

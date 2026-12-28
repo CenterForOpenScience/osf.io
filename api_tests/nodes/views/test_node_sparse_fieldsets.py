@@ -110,11 +110,8 @@ class TestNodeSparseFieldsList:
                     }
             }
         }
-        res = app.post_json_api(url, payload, auth=user.auth)
-        assert res.status_code == 201
-        assert set(list(res.json['data'].keys())) == {
-            'links', 'type', 'id', 'attributes'}
-        assert res.json['data']['attributes'] == {}
+        res = app.post_json_api(url, payload, auth=user.auth, expect_errors=True)
+        assert res.status_code == 405
 
 
 @pytest.mark.django_db

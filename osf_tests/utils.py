@@ -148,14 +148,15 @@ def mock_archive(project, schema=None, auth=None, data=None, parent=None,
         registration.require_approval(project.creator)
     if autocomplete:
         root_job = registration.archive_job
-        root_job.status = ARCHIVER_SUCCESS
-        root_job.sent = False
-        root_job.done = True
-        root_job.save()
-        sanction = registration.sanction
-        mock.patch.object(root_job, 'archive_tree_finished', mock.Mock(return_value=True)),
-        mock.patch('website.archiver.tasks.archive_success.delay', mock.Mock())
-        archive_callback(registration._id)
+        if root_job:
+            root_job.status = ARCHIVER_SUCCESS
+            root_job.sent = False
+            root_job.done = True
+            root_job.save()
+            sanction = registration.sanction
+            mock.patch.object(root_job, 'archive_tree_finished', mock.Mock(return_value=True)),
+            mock.patch('website.archiver.tasks.archive_success.delay', mock.Mock())
+            archive_callback(registration._id)
 
     if autoapprove:
         sanction = registration.sanction

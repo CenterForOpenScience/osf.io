@@ -2,9 +2,7 @@ import pytest
 
 from api.base.settings.defaults import API_BASE
 from framework.auth.core import Auth
-from osf.models import AbstractNode, NodeLog
 from osf.utils import permissions
-from osf.utils.sanitize import strip_html
 from osf_tests.factories import (
     NodeFactory,
     ProjectFactory,
@@ -344,7 +342,7 @@ class TestNodeChildCreate:
             }
         }
 
-    def test_creates_child(self, app, user, project, child, url):
+    def test_cannot_create_child(self, app, user, project, child, url):
 
         #   test_creates_child_logged_out_user
         res = app.post_json_api(url, child, expect_errors=True)
@@ -364,7 +362,7 @@ class TestNodeChildCreate:
             url, child, auth=read_contrib.auth,
             expect_errors=True
         )
-        assert res.status_code == 403
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
@@ -375,7 +373,7 @@ class TestNodeChildCreate:
             url, child, auth=non_contrib.auth,
             expect_errors=True
         )
-        assert res.status_code == 403
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
@@ -391,9 +389,7 @@ class TestNodeChildCreate:
             }
         }
         res = app.post_json_api(url, child, auth=user.auth, expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'This field may not be null.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data/type'
+        assert res.status_code == 405
 
     #   test_creates_child_incorrect_type
         child = {
@@ -407,8 +403,7 @@ class TestNodeChildCreate:
             }
         }
         res = app.post_json_api(url, child, auth=user.auth, expect_errors=True)
-        assert res.status_code == 409
-        assert res.json['errors'][0]['detail'] == 'This resource has a type of "nodes", but you set the json body\'s type field to "Wrong type.". You probably need to change the type field to match the resource\'s type.'
+        assert res.status_code == 405
 
     #   test_creates_child_properties_not_nested
         child = {
@@ -421,11 +416,7 @@ class TestNodeChildCreate:
             }
         }
         res = app.post_json_api(url, child, auth=user.auth, expect_errors=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'This field may not be null.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data/type'
-        assert res.json['errors'][1]['detail'] == 'This field is required.'
-        assert res.json['errors'][1]['source']['pointer'] == '/data/attributes/category'
+        assert res.status_code == 405
 
     def test_creates_child_logged_in_write_contributor(
             self, app, user, project, child, url):
@@ -436,29 +427,13 @@ class TestNodeChildCreate:
             auth=Auth(user),
             save=True)
 
-        res = app.post_json_api(url, child, auth=write_contrib.auth)
-        assert res.status_code == 201
-        assert res.json['data']['attributes']['title'] == child['data']['attributes']['title']
-        assert res.json['data']['attributes']['description'] == child['data']['attributes']['description']
-        assert res.json['data']['attributes']['category'] == child['data']['attributes']['category']
-
-        project.reload()
-        child_id = res.json['data']['id']
-        assert child_id == project.nodes[0]._id
-        assert AbstractNode.load(child_id).logs.latest(
-        ).action == NodeLog.PROJECT_CREATED
+        res = app.post_json_api(url, child, auth=write_contrib.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_creates_child_logged_in_owner(
             self, app, user, project, child, url):
-        res = app.post_json_api(url, child, auth=user.auth)
-        assert res.status_code == 201
-        assert res.json['data']['attributes']['title'] == child['data']['attributes']['title']
-        assert res.json['data']['attributes']['description'] == child['data']['attributes']['description']
-        assert res.json['data']['attributes']['category'] == child['data']['attributes']['category']
-
-        project.reload()
-        assert res.json['data']['id'] == project.nodes[0]._id
-        assert project.nodes[0].logs.latest().action == NodeLog.PROJECT_CREATED
+        res = app.post_json_api(url, child, auth=user.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_creates_child_creates_child_and_sanitizes_html_logged_in_owner(
             self, app, user, project, url):
@@ -475,22 +450,8 @@ class TestNodeChildCreate:
                     'public': True
                 }
             }
-        }, auth=user.auth)
-        child_id = res.json['data']['id']
-        assert res.status_code == 201
-        url = f'/{API_BASE}nodes/{child_id}/'
-
-        res = app.get(url, auth=user.auth)
-        assert res.json['data']['attributes']['title'] == strip_html(title)
-        assert res.json['data']['attributes']['description'] == strip_html(
-            description)
-        assert res.json['data']['attributes']['category'] == 'project'
-
-        project.reload()
-        child_id = res.json['data']['id']
-        assert child_id == project.nodes[0]._id
-        assert AbstractNode.load(child_id).logs.latest(
-        ).action == NodeLog.PROJECT_CREATED
+        }, auth=user.auth, expect_errors=True)
+        assert res.status_code == 405
 
     def test_cannot_create_child_on_a_registration(self, app, user, project):
         registration = RegistrationFactory(project=project, creator=user)
@@ -506,7 +467,7 @@ class TestNodeChildCreate:
                 }
             }
         }, auth=user.auth, expect_errors=True)
-        assert res.status_code == 404
+        assert res.status_code == 405
 
 
 @pytest.mark.django_db
@@ -546,16 +507,14 @@ class TestNodeChildrenBulkCreate:
         res = app.post_json_api(
             url, auth=user.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 400
+        assert res.status_code == 405
 
     def test_bulk_creates_children_limits(self, app, user, child_one, url):
         res = app.post_json_api(
             url, {'data': [child_one] * 101},
             auth=user.auth, expect_errors=True, bulk=True
         )
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'Bulk operation limit is 100, got 101.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data'
+        assert res.status_code == 405
 
     def test_bulk_creates_children_auth_errors(
             self, app, user, project, child_one, child_two, url):
@@ -583,7 +542,7 @@ class TestNodeChildrenBulkCreate:
             {'data': [child_one, child_two]},
             auth=read_contrib.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 403
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
@@ -595,7 +554,7 @@ class TestNodeChildrenBulkCreate:
             {'data': [child_one, child_two]},
             auth=non_contrib.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 403
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
@@ -605,22 +564,8 @@ class TestNodeChildrenBulkCreate:
         res = app.post_json_api(
             url,
             {'data': [child_one, child_two]},
-            auth=user.auth, bulk=True)
-        assert res.status_code == 201
-        assert res.json['data'][0]['attributes']['title'] == child_one['attributes']['title']
-        assert res.json['data'][0]['attributes']['description'] == child_one['attributes']['description']
-        assert res.json['data'][0]['attributes']['category'] == child_one['attributes']['category']
-        assert res.json['data'][1]['attributes']['title'] == child_two['attributes']['title']
-        assert res.json['data'][1]['attributes']['description'] == child_two['attributes']['description']
-        assert res.json['data'][1]['attributes']['category'] == child_two['attributes']['category']
-
-        project.reload()
-        nodes = project.nodes
-        assert res.json['data'][0]['id'] == nodes[0]._id
-        assert res.json['data'][1]['id'] == nodes[1]._id
-
-        assert nodes[0].logs.latest().action == NodeLog.PROJECT_CREATED
-        assert nodes[1].logs.latest().action == NodeLog.PROJECT_CREATED
+            auth=user.auth, bulk=True, expect_errors=True)
+        assert res.status_code == 405
 
     def test_bulk_creates_children_child_logged_in_write_contributor(
             self, app, user, project, child_one, child_two, url):
@@ -634,25 +579,8 @@ class TestNodeChildrenBulkCreate:
         res = app.post_json_api(
             url,
             {'data': [child_one, child_two]},
-            auth=write_contrib.auth, bulk=True)
-        assert res.status_code == 201
-        assert res.json['data'][0]['attributes']['title'] == child_one['attributes']['title']
-        assert res.json['data'][0]['attributes']['description'] == child_one['attributes']['description']
-        assert res.json['data'][0]['attributes']['category'] == child_one['attributes']['category']
-        assert res.json['data'][1]['attributes']['title'] == child_two['attributes']['title']
-        assert res.json['data'][1]['attributes']['description'] == child_two['attributes']['description']
-        assert res.json['data'][1]['attributes']['category'] == child_two['attributes']['category']
-
-        project.reload()
-        child_id = res.json['data'][0]['id']
-        child_two_id = res.json['data'][1]['id']
-        nodes = project.nodes
-        assert child_id == nodes[0]._id
-        assert child_two_id == nodes[1]._id
-
-        assert AbstractNode.load(child_id).logs.latest(
-        ).action == NodeLog.PROJECT_CREATED
-        assert nodes[1].logs.latest().action == NodeLog.PROJECT_CREATED
+            auth=write_contrib.auth, bulk=True, expect_errors=True)
+        assert res.status_code == 405
 
     def test_bulk_creates_children_and_sanitizes_html_logged_in_owner(
             self, app, user, project, url):
@@ -669,22 +597,8 @@ class TestNodeChildrenBulkCreate:
                     'public': True
                 }
             }]
-        }, auth=user.auth, bulk=True)
-        child_id = res.json['data'][0]['id']
-        assert res.status_code == 201
-        url = f'/{API_BASE}nodes/{child_id}/'
-
-        res = app.get(url, auth=user.auth)
-        assert res.json['data']['attributes']['title'] == strip_html(title)
-        assert res.json['data']['attributes']['description'] == strip_html(
-            description)
-        assert res.json['data']['attributes']['category'] == 'project'
-
-        project.reload()
-        child_id = res.json['data']['id']
-        assert child_id == project.nodes[0]._id
-        assert AbstractNode.load(child_id).logs.latest(
-        ).action == NodeLog.PROJECT_CREATED
+        }, auth=user.auth, bulk=True, expect_errors=True)
+        assert res.status_code == 405
 
     def test_cannot_bulk_create_children_on_a_registration(
             self, app, user, project, child_two):
@@ -701,7 +615,7 @@ class TestNodeChildrenBulkCreate:
                 }
             }]
         }, auth=user.auth, expect_errors=True, bulk=True)
-        assert res.status_code == 404
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
@@ -723,9 +637,7 @@ class TestNodeChildrenBulkCreate:
         res = app.post_json_api(
             url, child, auth=user.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'This field may not be null.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data/1/type'
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
@@ -745,14 +657,11 @@ class TestNodeChildrenBulkCreate:
         res = app.post_json_api(
             url, child, auth=user.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 409
-        assert res.json['errors'][0]['detail'] == 'This resource has a type of "nodes", but you set the json body\'s type field to "Wrong type.". You probably need to change the type field to match the resource\'s type.'
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0
 
-    # def test_bulk_creates_children_properties_not_nested(self, app, user,
-    # project, child_two, url):
         child = {
             'data': [child_two, {
                 'title': 'child',
@@ -763,13 +672,7 @@ class TestNodeChildrenBulkCreate:
         res = app.post_json_api(
             url, child, auth=user.auth,
             expect_errors=True, bulk=True)
-        assert res.status_code == 400
-        assert res.json['errors'][0]['detail'] == 'This field may not be null.'
-        assert res.json['errors'][0]['source']['pointer'] == '/data/1/type'
-        assert res.json['errors'][1]['detail'] == 'This field is required.'
-        assert res.json['errors'][1]['source']['pointer'] == '/data/1/attributes/title'
-        assert res.json['errors'][2]['detail'] == 'This field is required.'
-        assert res.json['errors'][2]['source']['pointer'] == '/data/1/attributes/category'
+        assert res.status_code == 405
 
         project.reload()
         assert len(project.nodes) == 0

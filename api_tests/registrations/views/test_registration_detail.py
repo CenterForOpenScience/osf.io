@@ -5,12 +5,10 @@ from urllib.parse import urlparse
 
 from rest_framework import exceptions
 from django.utils import timezone
-from waffle.testutils import override_flag
 
 from api.base.settings.defaults import API_BASE
 from api.taxonomies.serializers import subjects_as_relationships_version
 from api_tests.subjects.mixins import UpdateSubjectsMixin
-from osf import features
 from osf.utils import permissions
 from osf.utils.workflows import ApprovalStates
 from osf.models import DraftRegistration, Registration, NodeLog, NodeLicense, SchemaResponse
@@ -287,11 +285,10 @@ class TestRegistrationDetailRegisteredFrom:
         A registration created through the "no existing project" workflow, where the DraftNode
         is never promoted to a Node.
         """
-        with override_flag(features.PREVENT_PROJECT_CREATION, active=True):
-            with disconnected_from_listeners(after_create_registration):
-                registration = draft_node.register_node(
-                    get_default_metaschema(), Auth(user), draft_registration,
-                )
+        with disconnected_from_listeners(after_create_registration):
+            registration = draft_node.register_node(
+                get_default_metaschema(), Auth(user), draft_registration,
+            )
         draft_node.reload()
         assert draft_node.type == 'osf.draftnode'
         return registration
