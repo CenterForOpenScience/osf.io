@@ -12,6 +12,7 @@ from osf.exceptions import PreviousSchemaResponseError, SchemaResponseStateError
 from osf.models.notification_type import NotificationTypeEnum
 from .base import BaseModel, ObjectIDMixin
 from .metaschema import RegistrationSchemaBlock
+from .nodelog import NodeLog
 from .schema_response_block import SchemaResponseBlock
 from osf.utils import notifications
 from osf.utils.fields import NonNaiveDateTimeField
@@ -24,6 +25,14 @@ from website.settings import (
     REGISTRATION_UPDATE_APPROVAL_TIME,
     REGISTRATION_APPROVAL_TIME,
 )
+
+UPDATE_LOG_ACTIONS = {
+    SchemaResponseTriggers.SUBMIT: NodeLog.REGISTRATION_UPDATE_SUBMITTED,
+    SchemaResponseTriggers.APPROVE: NodeLog.REGISTRATION_UPDATE_APPROVED,
+    SchemaResponseTriggers.ACCEPT: NodeLog.REGISTRATION_UPDATE_APPROVED,
+    SchemaResponseTriggers.ADMIN_REJECT: NodeLog.REGISTRATION_UPDATE_REJECTED,
+    SchemaResponseTriggers.MODERATOR_REJECT: NodeLog.REGISTRATION_UPDATE_REJECTED,
+}
 
 
 class SchemaResponse(ObjectIDMixin, BaseModel):
@@ -463,9 +472,24 @@ class SchemaResponse(ObjectIDMixin, BaseModel):
             creator=event_data.kwargs.get('user', self.initiator),
             comment=event_data.kwargs.get('comment', '')
         )
+        self._add_update_log(trigger, user=event_data.kwargs.get('user'))
         self._notify_users(
             event=event_data.event.name,
             event_initiator=event_data.kwargs.get('user')
+        )
+
+    def _add_update_log(self, trigger, user):
+        '''Record an update to the parent resource in its activity log.
+
+        user is None when the update is approved automatically.
+        '''
+        if not self.previous_response:
+            return
+
+        self.parent.add_log(
+            action=UPDATE_LOG_ACTIONS[trigger],
+            params={'schema_response_id': self._id},
+            auth=user,
         )
 
     def _notify_users(self, event, event_initiator):

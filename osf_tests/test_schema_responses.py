@@ -3,7 +3,7 @@ import pytest
 from api.providers.workflows import Workflows
 from framework.exceptions import PermissionsError
 from osf.exceptions import PreviousSchemaResponseError, SchemaResponseStateError, SchemaResponseUpdateError
-from osf.models import RegistrationSchema, RegistrationSchemaBlock, SchemaResponseBlock, NotificationTypeEnum
+from osf.models import NodeLog, RegistrationSchema, RegistrationSchemaBlock, SchemaResponseBlock, NotificationTypeEnum
 from osf.models import schema_response  # import module for mocking purposes
 from osf.utils.workflows import ApprovalStates, SchemaResponseTriggers
 from osf_tests.factories import AuthUserFactory, ProjectFactory, RegistrationFactory, RegistrationProviderFactory
@@ -924,6 +924,23 @@ class TestModeratedSchemaResponseApprovalFlows():
         initial_response.save()
 
         initial_response.accept(user=moderator)
+
+    @pytest.mark.parametrize('trigger, action', [
+        ('accept', NodeLog.REGISTRATION_UPDATE_APPROVED),
+        ('reject', NodeLog.REGISTRATION_UPDATE_REJECTED),
+    ])
+    def test_moderator_decision_writes_node_log(self, revised_response, moderator, trigger, action):
+        revised_response.approvals_state_machine.set_state(ApprovalStates.PENDING_MODERATION)
+        revised_response.save()
+
+        with capture_notifications():
+            getattr(revised_response, trigger)(user=moderator)
+        node_log = revised_response.parent.logs.filter(action=action).first()
+
+        assert node_log.action == action
+        assert node_log.user == moderator
+        assert node_log.date
+        assert node_log.params == {'node': revised_response.parent._id, 'schema_response_id': revised_response._id}
 
     def test_moderator_reject(self, initial_response, admin_user, moderator):
         initial_response.approvals_state_machine.set_state(ApprovalStates.PENDING_MODERATION)
