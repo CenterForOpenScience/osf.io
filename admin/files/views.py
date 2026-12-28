@@ -18,7 +18,7 @@ from osf.models.admin_log_entry import (
     FILE_VERSION_REMOVED,
 )
 from osf.models.files import File, FileVersion, TrashedFile, TrashedFolder
-from website.files.exceptions import FileNodeCheckedOutError, FileNodeIsPrimaryFile
+from website.files.exceptions import FileNodeIsPrimaryFile
 
 
 class FileSearchView(PermissionRequiredMixin, FormView):
@@ -119,9 +119,6 @@ class FileDeleteView(FileMixin, View):
                         log_date=timezone.now(),
                         should_hide=False,
                     )
-        except FileNodeCheckedOutError:
-            messages.error(request, 'This file is checked out and cannot be deleted until it is checked in.')
-            return redirect(self.get_success_url())
         except FileNodeIsPrimaryFile:
             messages.error(request, 'This file is the primary file of a preprint and cannot be deleted.')
             return redirect(self.get_success_url())

@@ -1,6 +1,5 @@
 <%inherit file="project/project_base.mako"/>
 
-<div id="alertBar"></div>
 
 ## Use full page width
 <%def name="container_class()">container-xxl</%def>
@@ -195,7 +194,6 @@
             file_tags: ${file_tags if file_tags else False| sjson, n},
             guid: ${file_guid | sjson, n},
             id: ${file_id | sjson, n},
-            checkoutUser: ${checkout_user if checkout_user else None | sjson, n},
             versionNames: ${version_names if version_names else [] | sjson, n},
           urls: {
         %if error is None:

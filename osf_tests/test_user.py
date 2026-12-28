@@ -32,6 +32,7 @@ from osf.models import (
     Tag,
     Contributor,
     NotableDomain,
+    TrashedFileNode,
     PreprintContributor,
     DraftRegistrationContributor,
     UserSessionMap,
@@ -41,6 +42,7 @@ from osf.models import (
 from osf.models.admin_log_entry import EXTERNAL_IDENTITY_CONNECTED
 from osf.models.institution_affiliation import get_user_by_institution_identity
 from addons.github.tests.factories import GitHubAccountFactory
+from addons.osfstorage.listeners import delete_files_task
 from addons.osfstorage.models import Region
 from addons.osfstorage.settings import DEFAULT_REGION_ID
 from framework.auth.core import Auth
@@ -2619,9 +2621,16 @@ class TestUserGdprDelete:
         assert user.is_disabled
 
     def test_can_gdpr_delete_personal_nodes(self, user):
+        project = ProjectFactory(creator=user, is_public=False)
+        file = project.get_addon('osfstorage').get_root().append_file('file.txt')
+        file.checkout = user
+        file.save()
 
         user.gdpr_delete()
         assert user.nodes.exclude(is_deleted=True).count() == 0
+
+        delete_files_task(project._id)
+        assert TrashedFileNode.objects.filter(pk=file.pk).exists()
 
     def test_can_gdpr_delete_shared_nodes_with_multiple_admins(self, user, project_with_two_admins):
 

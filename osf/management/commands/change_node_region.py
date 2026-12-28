@@ -77,7 +77,6 @@ def _clone_file(file_obj):
     # Set (G)FKs
     cloned_f.target = file_obj.target
     cloned_f.parent = file_obj.parent
-    cloned_f.checkout = file_obj.checkout
     cloned_f.copied_from = file_obj.copied_from
     # Save before M2M's can be set, assigning both id and _id
     cloned_f.save()

@@ -491,7 +491,7 @@ class TestUploadFileHook(HookTestCase):
         assert record.versions.first().get_basefilenode_version(record).version_name == name
         assert record.parent == parent
 
-    def test_upload_fail_to_create_version_due_to_checkout(self):
+    def test_upload_creates_version_with_legacy_checkout(self):
         user = factories.AuthUserFactory()
         name = 'Gunter\'s noise.mp3'
         self.node_settings.get_root().append_file(name)
@@ -501,7 +501,9 @@ class TestUploadFileHook(HookTestCase):
         file.save()
         res = self.send_upload_hook(root, payload=self.make_payload(name=name))
 
-        assert res.status_code == 403
+        assert res.status_code == 200
+        assert res.json['data']['checkout'] is None
+        assert file.versions.filter(_id=res.json['version']).exists()
 
     def test_update_nested_child(self):
         name = 'ლ(ಠ益ಠლ).unicode'
@@ -665,7 +667,7 @@ class TestUploadFileHookPreprint(TestUploadFileHook):
         assert record.name == name
         assert record.parent == parent
 
-    def test_upload_fail_to_create_version_due_to_checkout(self):
+    def test_upload_creates_version_with_legacy_checkout(self):
         user = factories.AuthUserFactory()
         name = 'Gunter\'s noise.mp3'
         self.preprint.root_folder.append_file(name)
@@ -675,7 +677,9 @@ class TestUploadFileHookPreprint(TestUploadFileHook):
         file.save()
         res = self.send_upload_hook(root, self.preprint, self.make_payload(name=name))
 
-        assert res.status_code == 403
+        assert res.status_code == 200
+        assert res.json['data']['checkout'] is None
+        assert file.versions.filter(_id=res.json['version']).exists()
 
     def test_update_nested_child(self):
         name = 'ლ(ಠ益ಠლ).unicode'
@@ -1047,26 +1051,7 @@ class TestDeleteHookNode(DeleteHook):
 
         assert resp.status_code == 400
 
-    def test_attempt_delete_rented_file(self):
-        user = factories.AuthUserFactory()
-        file_checked = self.root_node.append_file('Newfile')
-        file_checked.checkout = user
-        file_checked.save()
-
-        res = self.delete(file_checked)
-        assert res.status_code == 403
-
-    def test_attempt_delete_folder_with_rented_file(self):
-        folder = self.root_node.append_folder('Hotel Events')
-        user = factories.AuthUserFactory()
-        file_checked = folder.append_file('Checkout time')
-        file_checked.checkout = user
-        file_checked.save()
-
-        res = self.delete(folder)
-        assert res.status_code == 403
-
-    def test_attempt_delete_double_nested_folder_rented_file(self):
+    def test_delete_folder_with_legacy_checkout(self):
         folder = self.root_node.append_folder('One is not enough')
         folder_two = folder.append_folder('Two might be doe')
         user = factories.AuthUserFactory()
@@ -1075,7 +1060,9 @@ class TestDeleteHookNode(DeleteHook):
         file_checked.save()
 
         res = self.delete(folder)
-        assert res.status_code == 403
+
+        assert res.status_code == 200
+        assert models.TrashedFileNode.load(file_checked._id)
 
 
 @pytest.mark.django_db
@@ -1170,56 +1157,7 @@ class TestMoveHook(HookTestCase):
             method='post',)
         assert res.status_code == 200
 
-    def test_move_checkedout_file(self):
-
-        file = self.root_node.append_file('Ain\'t_got_no,_I_got_life')
-        file.checkout = self.user
-        file.save()
-        folder = self.root_node.append_folder('Nina Simone')
-        res = self.send_hook(
-            'osfstorage_move_hook',
-            {'guid': self.root_node.target._id},
-            payload={
-                'source': file._id,  # id of the actual file
-                'target': self.root_node._id,  # the source FOLDER
-                'user': self.user._id,
-                'destination': {
-                    'parent': folder._id,  # the destination FOLDER
-                    'target': folder.target._id,  # The TARGET for the folder where it is going
-                    'name': folder.name,
-                }
-            },
-            target=self.node,
-            method='post',
-        )
-        assert res.status_code == 405
-
-    def test_move_checkedout_file_in_folder(self):
-        folder = self.root_node.append_folder('From Here')
-        file = folder.append_file('No I don\'t wanna go')
-        file.checkout = self.user
-        file.save()
-
-        folder_two = self.root_node.append_folder('To There')
-        res = self.send_hook(
-            'osfstorage_move_hook',
-            {'guid': self.root_node.target._id},
-            payload={
-                'source': folder._id,
-                'target': self.root_node._id,
-                'user': self.user._id,
-                'destination': {
-                    'parent': folder_two._id,
-                    'target': folder_two.target._id,
-                    'name': folder_two.name,
-                }
-            },
-            target=self.node,
-            method='post',
-        )
-        assert res.status_code == 405
-
-    def test_move_checkedout_file_two_deep_in_folder(self):
+    def test_move_folder_with_legacy_checkout(self):
         folder = self.root_node.append_folder('From Here')
         folder_nested = folder.append_folder('Inbetween')
         file = folder_nested.append_file('No I don\'t wanna go')
@@ -1243,7 +1181,9 @@ class TestMoveHook(HookTestCase):
             target=self.node,
             method='post',
         )
-        assert res.status_code == 405
+        assert res.status_code == 200
+        folder.reload()
+        assert folder.parent == folder_two
 
     def test_move_file_out_of_node(self):
         folder = self.root_node.append_folder('A long time ago')

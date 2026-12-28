@@ -118,19 +118,7 @@ var FileViewPage = {
         self.selectLatest = function() {
             self.isLatestVersion = true;
         };
-        if (self.file.provider === 'osfstorage') {
-            self.canEdit = function() {
-                return ((!self.file.checkoutUser) || (self.file.checkoutUser === self.context.currentUser.id)) ? self.context.currentUser.canEdit : false;
-            };
-            if ((self.file.checkoutUser) && (self.file.checkoutUser !== self.context.currentUser.id)) {
-                m.render(document.getElementById('alertBar'), m('.alert.alert-warning[role="alert"]', m('span', [
-                    m('strong', 'File is checked out.'),
-                    ' This file has been checked out by a ',
-                    m('a[href="/' + self.file.checkoutUser + '"]', 'collaborator'),
-                    '. It needs to be checked in before any changes can be made.'
-                ])));
-            }
-        } else if (self.file.provider === 'bitbucket' || self.file.provider === 'gitlab') {
+        if (self.file.provider === 'bitbucket' || self.file.provider === 'gitlab') {
             self.canEdit = function() { return false; };  // Bitbucket and GitLab are read-only
         } else {
             self.canEdit = function() {
@@ -201,96 +189,6 @@ var FileViewPage = {
                         className:'btn-danger'
                     }
                 }
-            });
-        });
-        $(document).on('fileviewpage:checkout', function() {
-            bootbox.confirm({
-                title: 'Confirm file check out?',
-                message: 'This would mean ' +
-                    'other contributors cannot edit, delete or upload new versions of this file ' +
-                    'as long as it is checked out. You can check it back in at anytime.',
-                callback: function(confirm) {
-                    if (!confirm) {
-                        return;
-                    }
-                    var url = window.contextVars.apiV2Prefix + 'files' + self.file.path + '/';
-                    $osf.ajaxJSON('PUT', url, {
-                        data: {
-                            data: {
-                                id: self.file.path.replace('/', ''),
-                                type: 'files',
-                                attributes: {
-                                    checkout: self.context.currentUser.id
-                                }
-                            }
-                        },
-                        isCors: true
-                    }).done(function(resp) {
-                        window.location.reload();
-                    }).fail(function(resp) {
-                        $osf.growl('Error', 'Unable to check out file');
-                    });
-                },
-                buttons:{
-                    confirm:{
-                        label: 'Check out file',
-                        className: 'btn-warning'
-                    }
-                }
-            });
-        });
-        $(document).on('fileviewpage:checkin', function() {
-            var url = window.contextVars.apiV2Prefix + 'files' + self.file.path + '/';
-            $osf.ajaxJSON('PUT', url, {
-                data: {
-                    data: {
-                        id: self.file.path.replace('/', ''),
-                        type: 'files',
-                        attributes: {
-                            checkout: null
-                        }
-                    }
-                },
-                isCors: true
-            }).done(function(resp) {
-                window.location.reload();
-            }).fail(function(resp) {
-                $osf.growl('Error', 'Unable to check in file');
-            });
-        });
-        $(document).on('fileviewpage:force_checkin', function() {
-            bootbox.confirm({
-                title: 'Force check in file?',
-                message: 'This will check in the file for all users, allowing it to be edited. Are you sure?',
-                buttons: {
-                    confirm:{
-                        label: 'Force check in',
-                        className: 'btn-danger'
-                    }
-                },
-                callback: function(confirm) {
-                    if (!confirm) {
-                        return;
-                    }
-                    var url = window.contextVars.apiV2Prefix + 'files' + self.file.path + '/';
-                    $.ajaxJSON('PUT', url, {
-                        data: {
-                            data: {
-                                id: self.file.path.replace('/', ''),
-                                type: 'files',
-                                attributes: {
-                                    checkout: null
-                                }
-                            }
-                        },
-                        isCors: true
-                    }).done(function(resp) {
-                        window.location.reload();
-                    }).fail(function(resp) {
-                        $osf.growl('Error', 'Unable to force check in file. Make sure you have admin privileges.');
-                    });
-                }
-
             });
         });
 
@@ -487,22 +385,11 @@ var FileViewPage = {
         var height = $('iframe').attr('height') ? $('iframe').attr('height') : '0px';
 
         m.render(document.getElementById('toggleBar'), m('.btn-toolbar.m-t-md', [
-            ctrl.context.currentUser.canEdit && (!ctrl.canEdit()) && (ctrl.context.currentUser.isAdmin) && (ctrl.file.provider !== 'bitbucket') && (ctrl.file.provider !== 'gitlab') ? m('.btn-group.m-l-xs.m-t-xs', [
-                ctrl.isLatestVersion ? m('.btn.btn-sm.btn-default', {onclick: $(document).trigger.bind($(document), 'fileviewpage:force_checkin')}, 'Force check in') : null
-            ]) : '',
-            ctrl.canEdit() && (!ctrl.file.checkoutUser) && (ctrl.file.provider === 'osfstorage') ? m('.btn-group.m-l-xs.m-t-xs', [
-                ctrl.isLatestVersion && !window.contextVars.node.isRegistration ? m('.btn.btn-sm.btn-default', {onclick: $(document).trigger.bind($(document), 'fileviewpage:checkout')}, 'Check out') : null
-            ]) : '',
-            (ctrl.canEdit() && (ctrl.file.checkoutUser === ctrl.context.currentUser.id) ) ? m('.btn-group.m-l-xs.m-t-xs', [
-                ctrl.isLatestVersion ? m('.btn.btn-sm.btn-warning', {onclick: $(document).trigger.bind($(document), 'fileviewpage:checkin')}, 'Check in') : null
-            ]) : '',
             // Special case whether or not to show the delete button for published Dataverse files
             // Special case to not show delete for public figshare files
-            // Special case to not show force check-in for read-only providers
             (
                 ctrl.canEdit() &&
                     !(ctrl.file.provider === 'figshare' && ctrl.file.extra.status === 'public') &&
-                (ctrl.file.provider !== 'osfstorage' || !ctrl.file.checkoutUser) &&
                 (document.URL.indexOf('version=latest-published') < 0)
             ) ? m('.btn-group.m-l-xs.m-t-xs', [
                 ctrl.isLatestVersion && !window.contextVars.node.isRegistration ? m('button.btn.btn-sm.btn-default.file-delete', {onclick: $(document).trigger.bind($(document), 'fileviewpage:delete') }, 'Delete') : null

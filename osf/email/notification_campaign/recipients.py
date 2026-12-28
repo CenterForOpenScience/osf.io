@@ -17,6 +17,7 @@ from osf.models.notification_campaign import (
 from osf.models.spam import SpamStatus
 
 from .base import send_campaign_log_email
+from .presets.checkout import CHECKOUT_OWNERS_PRESET, build_checkout_owner_filter
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ FILTER_PRESETS = {
     'all': {},
     'active': {'is_active': True},
     'internal': {'is_active': True, 'is_staff': True, 'username__endswith': '@cos.io'},
+    CHECKOUT_OWNERS_PRESET: build_checkout_owner_filter(),
 }
 
 first_email_subquery = (
@@ -103,7 +105,7 @@ def build_campaign_filter_query(filters):
         query &= Q(**FILTER_PRESETS.get(predefined, {}))
     if manual := filters.get('manual'):
         query &= build_query(manual)
-    if filters.get('exclude_non_contributors'):
+    if filters.get('exclude_non_contributors') and predefined != CHECKOUT_OWNERS_PRESET:
         query &= Q(Exists(project_contributor_subquery))
     return query
 
