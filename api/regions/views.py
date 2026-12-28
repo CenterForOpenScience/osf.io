@@ -11,6 +11,7 @@ from api.regions.serializers import RegionSerializer
 
 from addons.osfstorage.models import Region
 from osf.models import Node
+from api.base.permissions import Public
 
 
 class RegionMixin:
@@ -47,6 +48,7 @@ class RegionList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     pagination_class = MaxSizePagination
@@ -74,6 +76,7 @@ class RegionDetail(JSONAPIBaseView, generics.RetrieveAPIView, RegionMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]

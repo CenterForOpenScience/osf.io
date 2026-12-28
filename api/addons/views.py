@@ -14,6 +14,7 @@ from api.base.settings import ADDONS_OAUTH
 from api.base.views import JSONAPIBaseView
 
 from website import settings as osf_settings
+from api.base.permissions import Public
 
 
 class AddonSettingsMixin:
@@ -64,7 +65,8 @@ class AddonList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
     permission_classes = (
         drf_permissions.AllowAny,
         drf_permissions.IsAuthenticatedOrReadOnly,
-        TokenHasScope, )
+        TokenHasScope,
+        Public, )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
     required_write_scopes = [CoreScopes.NULL]

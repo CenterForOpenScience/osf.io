@@ -16,6 +16,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.http import FileResponse
 from django.core.files.base import ContentFile
+from api.base.permissions import Public
 
 
 class CurrentBanner(JSONAPIBaseView, generics.RetrieveAPIView):
@@ -29,6 +30,7 @@ class CurrentBanner(JSONAPIBaseView, generics.RetrieveAPIView):
     permission_classes = (
         base_permissions.TokenHasScope,
         permissions.IsAuthenticatedOrReadOnly,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -52,6 +54,7 @@ class BannerMedia(JSONAPIBaseView):
     permission_classes = (
         base_permissions.TokenHasScope,
         permissions.IsAuthenticatedOrReadOnly,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]

@@ -17,6 +17,7 @@ from osf.management.commands.populate_notification_types import populate_notific
 from osf.management.commands.remove_orcid_from_user_social import remove_orcid_from_user_social
 from osf.management.commands.reject_pending_collection_submissions import reject_pending_collection_submissions
 from osf.management.commands.reject_pending_node_requests import reject_pending_node_requests
+from osf.management.commands.generate_api_permissions_report import generate_api_permissions_report_csv
 from scripts.find_spammy_content import manage_spammy_content
 from django.urls import reverse
 from django.shortcuts import redirect
@@ -307,3 +308,12 @@ class FixRestoredTrashedFiles(ManagementCommandPermissionView):
         call_command('fix_restored_trashed_files')
         messages.success(request, 'Restored trashed files have been successfully fixed.')
         return redirect(reverse('management:commands'))
+
+
+class GenerateAPIPermissionsReport(ManagementCommandPermissionView):
+
+    def post(self, request, *args, **kwargs):
+        response = HttpResponse(content_type='text/csv')
+        generate_api_permissions_report_csv(response)
+        response['Content-Disposition'] = 'attachment; filename=api_permissions_report.csv'
+        return response

@@ -9,6 +9,7 @@ from api.base.views import JSONAPIBaseView
 from api.cedar_metadata_templates.serializers import CedarMetadataTemplateSerializer
 from framework.auth.oauth_scopes import CoreScopes
 from osf.models import CedarMetadataTemplate
+from api.base.permissions import Public
 
 
 class CedarMetadataTemplateList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
@@ -40,6 +41,7 @@ class CedarMetadataTemplateDetail(JSONAPIBaseView, generics.RetrieveAPIView):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
     required_write_scopes = [CoreScopes.NULL]

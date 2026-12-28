@@ -308,6 +308,20 @@
                     </nav>
                 </form>
             </section>
+            <section>
+                <h4><u>API permissions report</u></h4>
+                <p>
+                    Download a CSV listing every API view and the approved permission class(es) that cover it.
+                    Views with an empty "approved_permission_classes" column are not covered.
+                </p>
+                <form method="post"
+                      action="{% url 'management:generate_api_permissions_report'%}">
+                    {% csrf_token %}
+                    <nav>
+                        <input class="btn btn-success" type="submit" value="Download report" />
+                    </nav>
+                </form>
+            </section>
         </div>
     </section>
 {% endblock %}

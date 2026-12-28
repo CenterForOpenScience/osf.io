@@ -32,4 +32,6 @@ urlpatterns = [
             name='reject_pending_node_requests'),
     re_path(r'^fix_restored_trashed_files', views.FixRestoredTrashedFiles.as_view(),
             name='fix_restored_trashed_files'),
+    re_path(r'^generate_api_permissions_report', views.GenerateAPIPermissionsReport.as_view(),
+            name='generate_api_permissions_report'),
 ]

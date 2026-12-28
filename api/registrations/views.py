@@ -103,6 +103,7 @@ from api.schema_responses.permissions import (
     RegistrationSchemaResponseListPermission,
 )
 from api.schema_responses.serializers import RegistrationSchemaResponseSerializer
+from api.base.permissions import Special
 
 
 class RegistrationMixin(NodeMixin):
@@ -1083,7 +1084,7 @@ class RegistrationCedarMetadataRecordsList(JSONAPIBaseView, generics.ListAPIView
 
 
 class RegistrationCallbackView(JSONAPIBaseView, generics.UpdateAPIView, RegistrationMixin):
-    permission_classes = [drf_permissions.AllowAny]
+    permission_classes = [drf_permissions.AllowAny, Special]
 
     view_category = 'registrations'
     view_name = 'registration-callbacks'

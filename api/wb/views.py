@@ -1,4 +1,4 @@
-from rest_framework import status
+from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError, NotFound
 from rest_framework.response import Response
 
@@ -6,6 +6,7 @@ from osf.models import Guid
 from rest_framework.views import APIView
 from addons.osfstorage.models import OsfStorageFileNode, OsfStorageFolder
 from api.base.parsers import HMACSignedParser
+from api.base.permissions import Special
 from api.wb.serializers import (
     WaterbutlerMetadataSerializer,
 )
@@ -15,6 +16,10 @@ class FileMetadataView(APIView):
     """
     Mixin with common code for WB move/copy hooks
     """
+    permission_classes = (
+        permissions.AllowAny,
+        Special,
+    )
     parser_classes = (HMACSignedParser,)
     serializer_class = WaterbutlerMetadataSerializer
     view_category = 'wb'

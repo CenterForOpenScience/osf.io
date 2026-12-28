@@ -10,6 +10,7 @@ from osf.email.notification_campaign import (
     CAMPAIGN_CUSTOM_ARG_KEYS,
     process_sendgrid_campaign_events,
 )
+from api.base.permissions import Special
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ class SendGridEventWebhook(APIView):
     authentication_classes = ()
     permission_classes = (
         RequestComesFromSendGrid,
+        Special,
     )
 
     @csrf_exempt

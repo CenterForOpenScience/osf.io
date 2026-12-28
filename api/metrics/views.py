@@ -68,6 +68,7 @@ from osf.metrics.monthly_reports import (
 from osf.metrics.openapi import get_metrics_openapi_json_dict
 from osf.models import AbstractNode
 from osf.utils.workflows import RegistrationModerationTriggers, RegistrationModerationStates
+from api.base.permissions import Public, Special
 
 
 logger = logging.getLogger(__name__)
@@ -298,6 +299,7 @@ class ReportNameList(JSONAPIBaseView):
     permission_classes = (
         TokenHasScope,
         drf_permissions.IsAuthenticatedOrReadOnly,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -323,6 +325,7 @@ class ReportList(ElasticsearchListView):
     permission_classes = (
         TokenHasScope,
         drf_permissions.IsAuthenticatedOrReadOnly,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -356,6 +359,7 @@ class RecentReportList(JSONAPIBaseView):
     permission_classes = (
         TokenHasScope,
         drf_permissions.IsAuthenticatedOrReadOnly,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -404,6 +408,10 @@ class RecentReportList(JSONAPIBaseView):
 
 
 class CountedAuthUsageView(JSONAPIBaseView):
+    permission_classes = (
+        drf_permissions.AllowAny,
+        Special,
+    )
     view_category = 'metrics'
     view_name = 'counted-usage'
 
@@ -430,6 +438,10 @@ class CountedAuthUsageView(JSONAPIBaseView):
 
 
 class SSRMetricsView(JSONAPIBaseView):
+    permission_classes = (
+        drf_permissions.AllowAny,
+        Special,
+    )
     view_category = 'metrics'
     view_name = 'ssr-metrics'
 
@@ -669,6 +681,7 @@ class MetricsOpenapiView(GenericAPIView):
     permission_classes = (
         TokenHasScope,
         drf_permissions.IsAuthenticatedOrReadOnly,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]

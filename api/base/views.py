@@ -10,7 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from rest_framework import generics
 from rest_framework import permissions as drf_permissions
 from rest_framework import status
-from rest_framework.decorators import api_view, throttle_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.exceptions import ValidationError, NotFound
 from rest_framework.mixins import ListModelMixin
 from rest_framework.response import Response
@@ -399,6 +399,7 @@ class LinkedRegistrationsRelationship(JSONAPIBaseView, generics.RetrieveUpdateDe
 
 @api_view(('GET',))
 @throttle_classes([RootAnonThrottle, UserRateThrottle, BurstRateThrottle])
+@permission_classes((base_permissions.Public,))
 def root(request, format=None, **kwargs):
     """
     The documentation for the Open Science Framework API can be found at [developer.osf.io](https://developer.osf.io).
@@ -442,6 +443,7 @@ def root(request, format=None, **kwargs):
 
 @api_view(('GET',))
 @throttle_classes([RootAnonThrottle, UserRateThrottle, BurstRateThrottle])
+@permission_classes((base_permissions.Public,))
 def status_check(request, format=None, **kwargs):
     maintenance = MaintenanceState.objects.all().first()
     return Response({

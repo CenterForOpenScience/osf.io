@@ -11,6 +11,7 @@ from api.subjects.serializers import SubjectSerializer, SubjectsRelationshipSeri
 from api.taxonomies.utils import optimize_subject_query
 from osf.models import Subject
 from framework.auth.oauth_scopes import CoreScopes
+from api.base.permissions import Public
 
 
 class SubjectMixin:
@@ -96,6 +97,7 @@ class SubjectList(JSONAPIBaseView, generics.ListAPIView, ListFilterMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
@@ -137,6 +139,7 @@ class SubjectDetail(JSONAPIBaseView, generics.RetrieveAPIView, SubjectMixin):
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
     serializer_class = SubjectSerializer
 
@@ -156,6 +159,7 @@ class SubjectChildrenList(JSONAPIBaseView, generics.ListAPIView, SubjectMixin, L
     permission_classes = (
         drf_permissions.IsAuthenticatedOrReadOnly,
         base_permissions.TokenHasScope,
+        Public,
     )
 
     required_read_scopes = [CoreScopes.ALWAYS_PUBLIC]
