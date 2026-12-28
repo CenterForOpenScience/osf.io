@@ -1,9 +1,7 @@
 """Views tests for the OSF."""
 import pytest
 from framework.auth import Auth
-from osf.models import (
-    AbstractNode,
-)
+from osf.models import Node
 from osf.utils import permissions
 from osf_tests.factories import (
     AuthUserFactory,
@@ -22,8 +20,6 @@ class TestProjectCreation(OsfTestCase):
 
     def setUp(self):
         super().setUp()
-        self.creator = AuthUserFactory()
-        self.url = api_url_for('project_new_post')
         self.user1 = AuthUserFactory()
         self.user2 = AuthUserFactory()
         self.project = ProjectFactory(creator=self.user1)
@@ -33,9 +29,15 @@ class TestProjectCreation(OsfTestCase):
     def tearDown(self):
         super().tearDown()
 
-    def test_needs_title(self):
-        res = self.app.post(self.url, json={}, auth=self.creator.auth)
-        assert res.status_code == 400
+    def test_legacy_project_creation_endpoint_returns_404(self):
+        project_count = Node.objects.count()
+        res = self.app.post(
+            '/api/v1/project/new/',
+            json={'title': 'New project'},
+            auth=self.user1.auth,
+        )
+        assert res.status_code == 404
+        assert Node.objects.count() == project_count
 
     def test_create_component_strips_html(self):
         user = AuthUserFactory()
@@ -47,56 +49,6 @@ class TestProjectCreation(OsfTestCase):
         child = project.nodes[0]
         # HTML has been stripped
         assert child.title == 'New Component Title'
-
-    def test_strip_html_from_title(self):
-        payload = {
-            'title': 'no html <b>here</b>'
-        }
-        res = self.app.post(self.url, json=payload, auth=self.creator.auth)
-        node = AbstractNode.load(res.json['projectUrl'].replace('/', ''))
-        assert node
-        assert 'no html here' == node.title
-
-    def test_only_needs_title(self):
-        payload = {
-            'title': 'Im a real title'
-        }
-        res = self.app.post(self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 201
-
-    def test_title_must_be_one_long(self):
-        payload = {
-            'title': ''
-        }
-        res = self.app.post(
-            self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 400
-
-    def test_title_must_be_less_than_200(self):
-        payload = {
-            'title': ''.join([str(x) for x in range(0, 250)])
-        }
-        res = self.app.post(
-            self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 400
-
-    def test_fails_to_create_project_with_whitespace_title(self):
-        payload = {
-            'title': '   '
-        }
-        res = self.app.post(
-            self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 400
-
-    def test_creates_a_project(self):
-        payload = {
-            'title': 'Im a real title'
-        }
-        res = self.app.post(self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 201
-        node = AbstractNode.load(res.json['projectUrl'].replace('/', ''))
-        assert node
-        assert node.title == 'Im a real title'
 
     def test_create_component_add_contributors_admin(self):
         url = web_url_for('project_new_node', pid=self.project._id)
@@ -183,40 +135,6 @@ class TestProjectCreation(OsfTestCase):
         assert self.user2 not in child.contributors
         # check redirect url
         assert '/contributors/' not in res.location
-
-    def test_new_project_returns_serialized_node_data(self):
-        payload = {
-            'title': 'Im a real title'
-        }
-        res = self.app.post(self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 201
-        node = res.json['newNode']
-        assert node
-        assert node['title'] == 'Im a real title'
-
-    def test_description_works(self):
-        payload = {
-            'title': 'Im a real title',
-            'description': 'I describe things!'
-        }
-        res = self.app.post(self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 201
-        node = AbstractNode.load(res.json['projectUrl'].replace('/', ''))
-        assert node
-        assert node.description == 'I describe things!'
-
-    def test_can_template(self):
-        other_node = ProjectFactory(creator=self.creator)
-        payload = {
-            'title': 'Im a real title',
-            'template': other_node._id
-        }
-        with capture_notifications():
-            res = self.app.post(self.url, json=payload, auth=self.creator.auth)
-        assert res.status_code == 201
-        node = AbstractNode.load(res.json['projectUrl'].replace('/', ''))
-        assert node
-        assert node.template_node == other_node
 
     def test_project_before_template_no_addons(self):
         project = ProjectFactory()

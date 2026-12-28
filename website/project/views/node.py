@@ -108,56 +108,6 @@ def edit_node(auth, node, **kwargs):
 
 
 @must_be_logged_in
-def project_new(**kwargs):
-    return {}
-
-
-@must_be_logged_in
-def project_new_post(auth, **kwargs):
-    user = auth.user
-    data = request.get_json()
-    title = strip_html(data.get('title'))
-    title = title.strip()
-    category = data.get('category', 'project')
-    template = data.get('template')
-    description = strip_html(data.get('description'))
-    campaign = data.get('campaign', None)
-    new_project = {}
-
-    if template:
-        original_node = AbstractNode.load(template)
-        changes = {
-            'title': title,
-            'category': category,
-            'template_node': original_node,
-        }
-
-        if description:
-            changes['description'] = description
-
-        project = original_node.use_as_template(
-            auth=auth,
-            changes={
-                template: changes,
-            }
-        )
-
-    else:
-        try:
-            project = new_node(category, title, user, description, campaign=campaign)
-        except ValidationError as e:
-            raise HTTPError(
-                http_status.HTTP_400_BAD_REQUEST,
-                data=dict(message_long=str(e))
-            )
-        new_project = _view_project(project, auth)
-    return {
-        'projectUrl': project.url,
-        'newNode': new_project['node'] if new_project else None
-    }, http_status.HTTP_201_CREATED
-
-
-@must_be_logged_in
 @must_be_valid_project
 def project_new_from_template(auth, node, **kwargs):
     new_node = node.use_as_template(
