@@ -638,8 +638,6 @@ class CeleryConfig:
         ),
     )
 
-    task_default_exchange_type = 'direct'
-
     # The following tasks store successful results through ignore_result=False on the decorator.
     # - Registration archiver tasks, including the chord and the force-archive action.
     # - OSF beat_schedule tasks, except the five-minute jobs.
