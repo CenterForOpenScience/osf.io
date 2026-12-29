@@ -7,7 +7,6 @@ from admin.share_reindex import views
 from admin_tests.utilities import setup_view
 from osf.models import SpamStatus
 from osf_tests.factories import AuthUserFactory, UserFactory
-from website.settings import CeleryConfig
 
 pytestmark = pytest.mark.django_db
 
@@ -45,7 +44,7 @@ class TestFailedShareIndexedGuidList:
 class TestFailedShareIndexedGuidReindex:
 
     @mock.patch('admin.share_reindex.views.task__reindex_failed_or_not_indexed_resource_into_share')
-    def test_reindex_all_users_runs_on_low_priority_queue(self, mock_reindex_task, req):
+    def test_reindex_all_users_uses_configured_task_route(self, mock_reindex_task, req):
         view = setup_view(views.FailedShareIndexedGuidReindex(), req, resource_type='users')
         view.post(req)
-        mock_reindex_task.apply_async.assert_called_once_with(args=('users',), queue=CeleryConfig.task_low_queue)
+        mock_reindex_task.apply_async.assert_called_once_with(args=('users',))

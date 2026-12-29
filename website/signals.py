@@ -14,8 +14,6 @@ ALL_SIGNALS = [  # TODO: Fix
     auth.user_confirmed,
     auth.user_email_removed,
     auth.user_registered,
-    auth.user_account_deactivated,
-    auth.user_account_reactivated,
     auth.user_account_merged,
     auth.unconfirmed_user_created,
     event.file_updated,

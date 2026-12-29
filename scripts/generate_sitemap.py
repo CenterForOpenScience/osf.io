@@ -264,7 +264,7 @@ class Sitemap:
         else:
             print('No errors')
 
-@celery_app.task(name='scripts.generate_sitemap', acks_late=False)
+@celery_app.task(name='scripts.generate_sitemap', acks_late=False, ignore_result=False)
 def main():
     with advisory_lock('scripts.generate_sitemap') as acquired:
         if not acquired:

@@ -142,7 +142,7 @@ def process_campaign_retry(self, campaign_id, run_id, use_sendgrid_webhook=False
 
     self.finish_campaign(campaign, final_status)
 
-@celery_app.task(bind=True, base=NotificationCampaignTask, name='email.start_notification_campaign')
+@celery_app.task(bind=True, base=NotificationCampaignTask, name='email.start_notification_campaign', ignore_result=False)
 def start_notification_campaign(self, campaign_id, restart_failed=False, restart_stuck=False):
     """The primary task that starts the campaign, restart stuck campaign or manually retry failed recipients.
     """

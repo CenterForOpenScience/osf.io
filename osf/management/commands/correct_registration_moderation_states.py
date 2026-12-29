@@ -9,7 +9,7 @@ from osf.utils.workflows import RegistrationModerationStates
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(name='management.commands.correct_registration_moderation_states')
+@celery_app.task(name='management.commands.correct_registration_moderation_states', ignore_result=False)
 def correct_registration_moderation_states(page_size=None):
     '''Backfill the moderation_state field of all registrations based on its current Sanction.'''
 

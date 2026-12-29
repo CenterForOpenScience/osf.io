@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_COMMENT = 'This collection submission has been rejected.'
 
 
-@celery_app.task(name='osf.management.commands.reject_pending_collection_submissions')
+@celery_app.task(name='osf.management.commands.reject_pending_collection_submissions', ignore_result=False)
 def reject_pending_collection_submissions(user_guid, comment, dry_run=False):
     comment = comment or DEFAULT_COMMENT
     user = OSFUser.load(user_guid)

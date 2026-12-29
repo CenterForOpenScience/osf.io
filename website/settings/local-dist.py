@@ -87,6 +87,12 @@ class CeleryConfig(defaults.CeleryConfig):
     # Default RabbitMQ backend
     # result_backend = 'amqp://'
 
+    task_ignore_result = False  # Store results status (successes, failures, etc.)
+    task_store_errors_even_if_ignored = True  # Store failures even if `task_ignore_result` is `True`
+    result_extended = True  # Store result details (task names, args, error trace, etc.)
+    # Uncomment in local.py to record STARTED for result-enabled tasks during worker testing.
+    # task_track_started = True
+
 
 USE_CDN_FOR_CLIENT_LIBS = False
 

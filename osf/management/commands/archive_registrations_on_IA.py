@@ -14,7 +14,7 @@ django.setup()
 from django.core.management.base import BaseCommand
 
 
-@celery_app.task(name='osf.management.commands.archive_registrations_on_IA')
+@celery_app.task(name='osf.management.commands.archive_registrations_on_IA', ignore_result=False)
 def archive_registrations_on_IA(dry_run=False, batch_size=100, guids=None):
     if guids:
         registrations = Registration.objects.filter(guids___id__in=guids)

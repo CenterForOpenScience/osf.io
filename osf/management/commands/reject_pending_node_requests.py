@@ -18,7 +18,7 @@ NODE_REQUEST_TYPES_TO_REJECT = [
 ]
 
 
-@celery_app.task(name='osf.management.commands.reject_pending_node_requests')
+@celery_app.task(name='osf.management.commands.reject_pending_node_requests', ignore_result=False)
 def reject_pending_node_requests(user_guid, comment, dry_run=False):
     comment = comment or DEFAULT_COMMENT
     user = OSFUser.load(user_guid)

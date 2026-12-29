@@ -234,7 +234,7 @@ FINALIZE_MIGRATION = [
     'ALTER TABLE osf_useractivitycounter ALTER COLUMN modified SET NOT NULL;'
 ]
 
-@celery_app.task
+@celery_app.task(ignore_result=False)
 def run_sql(sql):
     table = sql.split(' ')[5]
     logger.info(f'Updating table {table}')
@@ -245,7 +245,7 @@ def run_sql(sql):
             if not rows:
                 raise Exception(f'Sentry notification that {table} is migrated')
 
-@celery_app.task(name='scripts.premigrate_created_modified')
+@celery_app.task(name='scripts.premigrate_created_modified', ignore_result=False)
 def migrate():
     # Note:
     # To update data slowly without requiring lots of downtime,

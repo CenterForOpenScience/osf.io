@@ -137,7 +137,7 @@ def report_stuck_dois(dry_run=True):
         logger.info(f'There were {preprints_with_pending_dois.count()} stuck registrations for CrossRef, email sent to help desk')
 
 
-@celery_app.task(name='osf.management.commands.check_crossref_dois')
+@celery_app.task(name='osf.management.commands.check_crossref_dois', ignore_result=False)
 def main(dry_run=False):
     check_crossref_dois(dry_run=dry_run)
     report_stuck_dois(dry_run=dry_run)

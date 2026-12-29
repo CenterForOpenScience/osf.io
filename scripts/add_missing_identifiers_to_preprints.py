@@ -47,7 +47,7 @@ def main(dry_run=True):
         # When running in dry_run mode force the transaction to rollback
         raise Exception('Dry Run complete -- not actually saved')
 
-@celery_app.task(name='scripts.add_missing_identifiers_to_preprints')
+@celery_app.task(name='scripts.add_missing_identifiers_to_preprints', ignore_result=False)
 def run_main(dry_run=True):
     init_app(routes=False)
     if not dry_run:

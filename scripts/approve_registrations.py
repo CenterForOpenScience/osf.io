@@ -84,7 +84,7 @@ def main(dry_run=True):
     approve_past_pendings(approvals_past_pending, dry_run)
 
 
-@celery_app.task(name='scripts.approve_registrations')
+@celery_app.task(name='scripts.approve_registrations', ignore_result=False)
 def run_main(dry_run=True):
     if not dry_run:
         scripts_utils.add_file_logger(logger, __file__)

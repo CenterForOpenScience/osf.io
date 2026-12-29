@@ -150,7 +150,7 @@ def send_no_login_email(email_task_id: int):
         email_task.save()
 
 
-@celery_app.task(name='scripts.triggered_mails')  # keep the original entry point for compatibility
+@celery_app.task(name='scripts.triggered_mails', ignore_result=False)  # keep the original entry point for compatibility
 def run_main(dry_run=True):
     init_app(routes=False)
     if not dry_run:

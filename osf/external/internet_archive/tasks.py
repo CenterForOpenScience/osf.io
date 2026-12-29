@@ -10,7 +10,7 @@ from osf.management.commands.populate_internet_archives_collections import creat
 from website import settings
 
 
-@app.task(max_retries=5, default_retry_delay=60)
+@app.task
 def _create_ia_provider_subcollection(provider_id):
     provider = RegistrationProvider.objects.get(_id=provider_id)
     resp = create_ia_subcollection(provider, settings.ID_VERSION, dry_run=False)
@@ -23,7 +23,7 @@ def create_ia_provider_subcollection(provider):
         enqueue_postcommit_task(_create_ia_provider_subcollection, (provider._id,), {}, celery=True)
 
 
-@app.task(max_retries=5, default_retry_delay=60, ignore_results=False)
+@app.task(ignore_result=False)
 def _archive_to_ia(node_id):
     requests_retry_session().post(f'{settings.OSF_PIGEON_URL}archive/{node_id}')
 
@@ -31,7 +31,7 @@ def archive_to_ia(node):
     if settings.IA_ARCHIVE_ENABLED:
         enqueue_postcommit_task(_archive_to_ia, (node._id,), {}, celery=True)
 
-@app.task(max_retries=5, default_retry_delay=60, ignore_results=False)
+@app.task(ignore_result=False)
 def _update_ia_metadata(node_id, data):
     requests_retry_session().post(f'{settings.OSF_PIGEON_URL}metadata/{node_id}', json=data).raise_for_status()
 

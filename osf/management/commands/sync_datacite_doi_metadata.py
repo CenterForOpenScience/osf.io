@@ -10,7 +10,7 @@ from framework.celery_tasks import app
 
 logger = logging.getLogger(__name__)
 
-@app.task(name='osf.management.commands.sync_datacite_doi_metadata')
+@app.task(name='osf.management.commands.sync_datacite_doi_metadata', ignore_result=False)
 def sync_datacite_doi_metadata(batch_size=100, dry_run=True, retries=4):
     content_type = ContentType.objects.get_for_model(Registration)
     reg_ids = Identifier.objects.filter(category='doi', content_type=content_type, deleted__isnull=True).values_list(
