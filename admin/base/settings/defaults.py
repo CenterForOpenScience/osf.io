@@ -115,10 +115,12 @@ DJ_CELERY_PANEL_SETTINGS = {
     'ALLOWED_GROUPS': ['osf_admin', 'celery_panel'],
 }
 
+# Admin shares the database with the API but does not manage migrations.
+# Addons are installed in admin to allow dj-celery-panel to import their tasks.
+# Disable addon migrations as they depend on the disabled OSF migrations.
 MIGRATION_MODULES = {
     'osf': None,
     'reviews': None,
-    # Addon migrations depend on osf ones, so they must be disabled too
     **{app.replace('.', '_'): None for app in INSTALLED_APPS if app.startswith('addons.')},
 }
 

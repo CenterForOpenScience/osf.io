@@ -24,22 +24,22 @@ class CeleryTestSuite(models.Model):
 
     ACTIVE_STATUSES = (Status.QUEUED, Status.RUNNING, Status.DRAINING, Status.CANCELLING)
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    created_by = models.ForeignKey('OSFUser', null=True, blank=True, on_delete=models.SET_NULL)
     name = models.CharField(max_length=100, default='Celery load test')
     config = models.JSONField()
     verdict = models.CharField(max_length=16, choices=Verdict.choices, default=Verdict.PENDING)
     results = models.JSONField(default=dict)
-    deadline_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.QUEUED, db_index=True)
     coordinator_task_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     created_at = models.DateTimeField(default=timezone.now)
+    deadline_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     heartbeat_at = models.DateTimeField(null=True, blank=True)
     publishing_finished_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     cancel_requested_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey('OSFUser', null=True, blank=True, on_delete=models.SET_NULL)
     cancelled_by = models.ForeignKey('OSFUser', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
-    error = models.TextField(blank=True)
 
     class Meta:
         ordering = ['-created_at']
