@@ -11,10 +11,12 @@ import pytest
 
 from framework.auth import Auth
 from framework.celery_tasks import handlers
+from framework.exceptions import HTTPError
 
 from website.archiver import (
     ARCHIVER_FAILURE,
     ARCHIVER_INITIATED,
+    ARCHIVER_NETWORK_ERROR,
     ARCHIVER_SUCCESS,
 )
 from website.archiver import utils as archiver_utils
@@ -493,6 +495,37 @@ class TestArchiverTasks(ArchiverTestCase):
             res = stat_addon('osfstorage', self.archive_job._id)
         assert res.target_name == 'osfstorage'
         assert res.disk_usage == 128 + 256
+
+    @mock.patch.object(BaseStorageAddon, '_get_file_tree')
+    def test_stat_addon_retries_osfstorage_503(self, get_file_tree):
+        get_file_tree.side_effect = [
+            HTTPError(503, data={'error': {'code': 503}}),
+            {**FILE_TREE, 'children': []},
+        ]
+        result = stat_addon.apply(
+            kwargs={'addon_short_name': 'osfstorage', 'job_pk': self.archive_job._id},
+            throw=False,
+        ).get()
+
+        assert result.num_files == 0
+        assert self.archive_job.get_target('osfstorage').status == ARCHIVER_INITIATED
+
+    @mock.patch.object(BaseStorageAddon, '_get_file_tree')
+    def test_stat_addon_records_osfstorage_errors_without_retry(self, get_file_tree):
+        for status_code, retries in [(403, 0), (503, stat_addon.max_retries)]:
+            with self.subTest(status_code=status_code):
+                details = {'code': status_code}
+                get_file_tree.side_effect = HTTPError(status_code, data={'error': details})
+                with pytest.raises(HTTPError):
+                    stat_addon.apply(
+                        kwargs={'addon_short_name': 'osfstorage', 'job_pk': self.archive_job._id},
+                        retries=retries,
+                        throw=True,
+                    )
+
+                target = self.archive_job.get_target('osfstorage')
+                assert target.status == ARCHIVER_NETWORK_ERROR
+                assert target.errors == [str(details)]
 
     def test_compact_traceback_uses_last_lines(self):
         traceback_text = '\n'.join(f'line {line_num}' for line_num in range(50))
