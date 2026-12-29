@@ -516,6 +516,7 @@ class CeleryConfig:
     timezone = 'UTC'
     max_task_priority = 10
 
+    # TODO: The following 9 queues will be removed post celery-improvements release
     task_legacy_default_queue = 'celery'
     task_low_queue = 'low'
     task_med_queue = 'med'
@@ -533,24 +534,19 @@ class CeleryConfig:
     task_default_queue = 'OSF_DEFAULT'  # Unrouted tasks and operator-triggered maintenance.
     task_osf_notifications_queue = 'OSF_NOTIFICATIONS'  # Notification emails, digests, and campaigns.
 
+    # TODO: The first 9 queues will be removed post celery-improvements release
     task_queues = (
         Queue(
-            task_remote_computing_queue,
-            Exchange(task_remote_computing_queue),
-            routing_key=task_remote_computing_queue,
-            consumer_arguments={'x-priority': -10},
+            task_legacy_default_queue,
+            Exchange(task_legacy_default_queue),
+            routing_key=task_legacy_default_queue,
+            consumer_arguments={'x-priority': 0},
         ),
         Queue(
             task_low_queue,
             Exchange(task_low_queue),
             routing_key=task_low_queue,
             consumer_arguments={'x-priority': -1},
-        ),
-        Queue(
-            task_legacy_default_queue,
-            Exchange(task_legacy_default_queue),
-            routing_key=task_legacy_default_queue,
-            consumer_arguments={'x-priority': 0},
         ),
         Queue(
             task_med_queue,
@@ -569,6 +565,12 @@ class CeleryConfig:
             Exchange(task_project_enter_queue),
             routing_key=task_project_enter_queue,
             consumer_arguments={'x-priority': 8},
+        ),
+        Queue(
+            task_remote_computing_queue,
+            Exchange(task_remote_computing_queue),
+            routing_key=task_remote_computing_queue,
+            consumer_arguments={'x-priority': -10},
         ),
         Queue(
             task_external_high_queue,
@@ -793,9 +795,9 @@ class CeleryConfig:
 
     task_ignore_result = True
     task_store_errors_even_if_ignored = True
-    # task_track_started inherits Celery's False default to avoid a write when a task starts.
-    result_backend = 'django-db'
     result_extended = False
+    # task_track_started inherits Celery's False default to avoid a DB write when a task starts.
+    result_backend = 'django-db'
     result_expires = timedelta(days=3)  # Beat's daily backend cleanup deletes expired rows.
 
     beat_scheduler = 'django_celery_beat.schedulers:DatabaseScheduler'
