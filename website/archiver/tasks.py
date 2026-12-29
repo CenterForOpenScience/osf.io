@@ -228,6 +228,12 @@ def stat_addon(self, addon_short_name, job_pk):
     try:
         file_tree = src_addon._get_file_tree(user=user, version=version)
     except HTTPError as e:
+        if (
+            addon_name == 'osfstorage'
+            and e.code == http_status.HTTP_503_SERVICE_UNAVAILABLE
+            and self.request.retries < self.max_retries
+        ):
+            raise self.retry(exc=e)
         dst.archive_job.update_target(
             addon_short_name,
             ARCHIVER_NETWORK_ERROR,
