@@ -98,10 +98,6 @@ _MOCKS = {
         'mark': 'enable_search',
         'replacement': mock.MagicMock()
     },
-    'osf.external.messages.celery_publishers._publish_user_status_change': {
-        'mark': 'enable_account_status_messaging',
-        'replacement': mock.MagicMock()
-    }
 }
 
 @pytest.fixture(autouse=True, scope='session')
