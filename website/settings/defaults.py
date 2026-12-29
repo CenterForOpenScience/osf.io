@@ -522,7 +522,6 @@ class CeleryConfig:
     task_high_queue = 'high'
     task_project_enter_queue = 'project_enter'
     task_remote_computing_queue = 'remote'
-    task_account_status_changes_queue = 'account_status_changes'
     task_external_high_queue = 'external_high'
     task_external_low_queue = 'external_low'
     task_background_migration_queue = 'background_migration'
@@ -570,11 +569,6 @@ class CeleryConfig:
             Exchange(task_project_enter_queue),
             routing_key=task_project_enter_queue,
             consumer_arguments={'x-priority': 8},
-        ),
-        Queue(
-            task_account_status_changes_queue,
-            Exchange(task_account_status_changes_queue),
-            routing_key=task_account_status_changes_queue,
         ),
         Queue(
             task_external_high_queue,
