@@ -23,7 +23,8 @@ class DataCiteClient(AbstractIdentifierClient):
             url=settings.DATACITE_URL,
             username=settings.DATACITE_USERNAME,
             password=settings.DATACITE_PASSWORD,
-            prefix=getattr(node.provider, 'doi_prefix', None) or settings.DATACITE_PREFIX
+            prefix=getattr(node.provider, 'doi_prefix', None) or settings.DATACITE_PREFIX,
+            timeout=settings.EXTERNAL_REQUEST_TIMEOUT,
         )
 
     def build_metadata(self, node, doi_value=None, as_xml=True):

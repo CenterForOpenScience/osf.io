@@ -452,6 +452,55 @@ class TestRegisterNode:
         registration.get_identifier(category).remove()
         assert backlog.exists()
 
+    def test_doi_backlog_excludes_components_of_withdrawn_registrations(self, project):
+        factories.NodeFactory(parent=project, creator=project.creator)
+        with mock_archive(project) as registration:
+            component = registration._nodes.get()
+        Registration.objects.filter(pk=component.pk).update(
+            is_public=True, moderation_state=RegistrationModerationStates.ACCEPTED.db_name,
+        )
+        backlog = Registration.find_doi_backlog().filter(pk=component.pk)
+        assert backlog.exists()
+
+        retraction = factories.RetractionFactory(target_item=registration)
+        assert backlog.exists()
+
+        retraction.state = Sanction.APPROVED
+        retraction.save()
+        assert not backlog.exists()
+
+    @pytest.mark.parametrize('has_placeholder', [False, True])
+    def test_identifier_update_saves_a_new_doi(self, registration, has_placeholder):
+        registration.is_public = True
+        if has_placeholder:
+            registration.set_identifier_value('doi')
+
+        with mock.patch.object(registration, 'request_identifier', return_value={'doi': '10.1234/new'}) as request_identifier:
+            assert registration.request_identifier_update('doi') is None
+            request_identifier.assert_not_called()
+
+            registration.request_identifier_update('doi', create=True)
+
+        request_identifier.assert_called_once_with('doi')
+        assert registration.identifiers.get().value == '10.1234/new'
+
+    def test_identifier_update_creates_no_doi_for_private_deleted_or_qatest(self, registration, auth):
+        client = mock.Mock()
+        with mock.patch.object(registration, 'get_doi_client', return_value=client):
+            registration.is_public = False
+            assert registration.request_identifier_update('doi', create=True) is None
+
+            registration.is_public = True
+            registration.deleted = timezone.now()
+            assert registration.request_identifier_update('doi', create=True) is None
+
+            registration.deleted = None
+            registration.add_tag('qatest', auth=auth, save=False)
+            assert registration.request_identifier_update('doi', create=True) is None
+
+        assert not client.mock_calls
+        assert not registration.identifiers.exists()
+
     @mock.patch('osf.models.node.update_doi_metadata_on_change')
     def test_registration_becomes_public_even_when_doi_metadata_update_fails(self, mock_update_doi, registration, auth):
 

@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from enum import Enum
 
@@ -63,6 +64,8 @@ from osf.utils.workflows import RegistrationModerationStates
 from scripts.approve_registrations import approve_past_pendings
 from website import settings, search
 from website.archiver.tasks import force_archive
+
+logger = logging.getLogger(__name__)
 
 
 class NodeMixin(PermissionRequiredMixin):
@@ -1201,7 +1204,19 @@ class NodeResyncDataCiteView(NodeMixin, View):
 
     def post(self, request, *args, **kwargs):
         registration = self.get_object()
-        registration.request_identifier_update('doi', create=True)
+        try:
+            registration.request_identifier_update('doi', create=True)
+        except Exception as exc:
+            logger.exception(f'Failed to resync {registration._id} with DataCite')
+            messages.error(request, f'Resync with DataCite failed due to {exc.__class__.__name__}: {exc}')
+            return redirect(self.get_success_url())
+
+        doi = registration.get_identifier_value('doi')
+        if doi:
+            registration.update_search()
+            messages.success(request, f'Resynced with DataCite. DOI: {doi}')
+        else:
+            messages.error(request, 'No DOI was created. Only public items without the "qatest" tag can get one.')
         return redirect(self.get_success_url())
 
 

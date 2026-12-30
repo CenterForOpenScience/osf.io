@@ -31,6 +31,7 @@ from admin.nodes.views import (
     NodeMakePublic,
     NodeRemoveContributorView,
     NodeRemoveOsfStorageFileView,
+    NodeResyncDataCiteView,
     NodeUpdatePermissionsView,
     RegistrationUpdateDateView,
     NodeView,
@@ -1180,6 +1181,79 @@ class TestNodeMakePublic(AdminTestCase):
             foreign_user=NodeLog.SUPPORT_USER_LABEL,
         ).latest('date')
         assert_support_attributed_log(log, self.admin_user)
+
+
+class TestNodeResyncDataCite(AdminTestCase):
+
+    def setUp(self):
+        super().setUp()
+        registration = RegistrationFactory(is_public=True)
+        self.component = RegistrationFactory(
+            parent=registration,
+            project=ProjectFactory(parent=registration.registered_from),
+            is_public=True,
+        )
+        self.doi = settings.DOI_FORMAT.format(prefix=settings.DATACITE_PREFIX, guid=self.component._id)
+
+    def resync(self, **client_attrs):
+        """Press the button with a fake DataCite client. Returns the client and the shown message."""
+        client = mock.Mock(**client_attrs)
+        request = RequestFactory().post('/fake_path')
+        request.user = AuthUserFactory()
+        patch_messages(request)
+        view = setup_view(NodeResyncDataCiteView(), request, guid=self.component._id)
+        with mock.patch('osf.models.AbstractNode.get_doi_client', return_value=client):
+            response = view.post(request)
+        assert response.status_code == 302
+        message, = request._messages._queued_messages
+        return client, message
+
+    def test_saves_created_doi(self):
+        assert not self.component.identifiers.exists()
+
+        client, message = self.resync(**{'create_identifier.return_value': {'doi': self.doi}})
+
+        client.create_identifier.assert_called_once_with(self.component, 'doi')
+        assert self.component.identifiers.get().value == self.doi
+        assert message.level_tag == 'success'
+        assert self.doi in message.message
+
+    def test_fills_embargo_placeholder(self):
+        self.component.set_identifier_value('doi')
+        placeholder = self.component.identifiers.get()
+        assert placeholder.value == ''
+
+        self.resync(**{'create_identifier.return_value': {'doi': self.doi}})
+
+        assert self.component.identifiers.get() == placeholder
+        assert self.component.get_identifier_value('doi') == self.doi
+
+    def test_updates_existing_doi(self):
+        self.component.set_identifier_value('doi', '10.1234/existing')
+
+        client, message = self.resync()
+
+        client.update_identifier.assert_called_once_with(self.component, 'doi')
+        client.create_identifier.assert_not_called()
+        assert self.component.identifiers.get().value == '10.1234/existing'
+        assert message.level_tag == 'success'
+
+    def test_datacite_error_is_shown(self):
+        _, message = self.resync(**{'create_identifier.side_effect': ConnectionError('DataCite unavailable')})
+
+        assert not self.component.identifiers.exists()
+        assert message.level_tag == 'error'
+        assert 'DataCite unavailable' in message.message
+
+    def test_private_registration_gets_no_doi(self):
+        self.component.is_public = False
+        self.component.save()
+
+        client, message = self.resync()
+
+        assert not client.mock_calls
+        assert not self.component.identifiers.exists()
+        assert message.level_tag == 'error'
 
 
 class TestNodeUpdatePermissions(AdminTestCase):
