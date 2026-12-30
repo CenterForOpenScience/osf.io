@@ -864,6 +864,11 @@ class CeleryConfig:
             'schedule': crontab(minute=30, hour=5),  # Daily 12:30 a.m
             'kwargs': {'dry_run': False},
         },
+        'sync_datacite_doi_metadata': {
+            'task': 'osf.management.commands.sync_datacite_doi_metadata',
+            'schedule': crontab(minute=0, hour=8),  # Daily 3 a.m, after the approval and embargo tasks
+            'kwargs': {'dry_run': False, 'batch_size': 100},
+        },
         'delete_expired_djelme_indexes': {
             'task': 'osf.metrics.events.delete_expired_djelme_indexes',
             'schedule': crontab(minute=30, hour=7, day_of_month=5),     # Fifth day of month 2:30 a.m. EST

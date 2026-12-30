@@ -1,51 +1,45 @@
 #!/usr/bin/env python3
-import time
+import logging
 
 from django.core.management.base import BaseCommand
-from osf.models import Registration, Identifier
-import logging
-from datacite.errors import DataCiteForbiddenError
-from django.contrib.contenttypes.models import ContentType
+
 from framework.celery_tasks import app
+from osf.models import Registration
 
 logger = logging.getLogger(__name__)
 
+
 @app.task(name='osf.management.commands.sync_datacite_doi_metadata')
-def sync_datacite_doi_metadata(batch_size=100, dry_run=True, retries=4):
-    content_type = ContentType.objects.get_for_model(Registration)
-    reg_ids = Identifier.objects.filter(category='doi', content_type=content_type, deleted__isnull=True).values_list(
-        'object_id',
-        flat=True
-    )
+def sync_datacite_doi_metadata(batch_size=100, dry_run=True):
+    """Create DOIs for public registrations and components that have none."""
+    prefix = '[DRY RUN]: ' if dry_run else ''
+    # random order, so registrations that keep failing don't block the others
+    registrations = Registration.find_doi_backlog().order_by('?')[:batch_size]
 
-    registrations = Registration.objects.filter(
-        deleted__isnull=True,
-        is_public=True,
-        moderation_state='accepted'
-    ).exclude(
-        id__in=reg_ids
-    )[:batch_size]
-    logger.info(f'{"[DRY RUN]: " if dry_run else ""}'
-                f'{registrations.count()} registrations to mint')
-
+    created = failed = 0
     for registration in registrations:
-        for i in reversed(range(retries)):
-            try:
-                if not dry_run:
-                    doi = registration.request_identifier('doi')['doi']
-                    registration.set_identifier_value('doi', doi)
-                    break
-            except DataCiteForbiddenError as e:
-                if i < 1:
-                    raise e
-                time.sleep(10)
+        if dry_run:
+            logger.info(f'{prefix}would create a DOI for {registration._id}')
+            continue
+        try:
+            if not registration.request_identifier_update('doi', create=True):
+                raise ValueError('DOI creation returned no DOI')
+            registration.update_search()
+        except Exception:
+            failed += 1
+            logger.exception(f'Failed to create a DOI for {registration._id}')
+        else:
+            created += 1
+            logger.info(f'Created a DOI for {registration._id}')
 
-        logger.info(f'{"[DRY RUN]: " if dry_run else ""}'
-                    f' doi minting for {registration._id} complete')
+    logger.info(
+        f'{prefix}{created} DOIs created, {failed} failed, '
+        f'{Registration.find_doi_backlog().count()} registrations still have no DOI'
+    )
 
 
 class Command(BaseCommand):
-    """Adds DOIs to all registrations"""
+    """Creates the missing DOIs of public registrations and their components"""
     def add_arguments(self, parser):
         super().add_arguments(parser)
         parser.add_argument(

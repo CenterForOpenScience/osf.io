@@ -2437,6 +2437,18 @@ class AbstractNode(DirtyFieldsMixin, TypedModel, AddonModelMixin, IdentifierMixi
         except ImproperlyConfigured:
             pass
 
+    def request_identifier_update(self, category, create=False):
+        if self.get_identifier_value(category) or not create:
+            return super().request_identifier_update(category)
+
+        if not self.is_public or self.deleted or not self.should_request_identifiers:
+            return None
+
+        identifiers = self.request_identifier(category)
+        if identifiers:
+            self.set_identifier_value(category, identifiers[category])
+        return identifiers
+
     def update_custom_citation(self, custom_citation, auth):
         if not self.has_permission(auth.user, ADMIN):
             raise PermissionsError('Only admins can update a custom citation')

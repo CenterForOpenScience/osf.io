@@ -201,6 +201,7 @@ class Registration(AbstractNode):
         return (
             Registration.objects.filter(is_public=True, is_deleted=False)
             .exclude(moderation_state=RegistrationModerationStates.WITHDRAWN.db_name)
+            .exclude(root__retraction__state=Retraction.APPROVED)
             .exclude(tags__name='qatest')
             .exclude(Exists(active_doi))
         )
