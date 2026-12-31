@@ -24,7 +24,6 @@ from website.archiver.tasks import *   # noqa: F403
 
 from osf.models import Guid, RegistrationSchema, Registration, NotificationTypeEnum
 from osf.models.schema_response import SchemaResponse
-from osf.utils.workflows import ApprovalStates
 from osf.models.archive import ArchiveTarget, ArchiveJob
 from osf.models.base import generate_object_id
 from osf.utils.migrations import map_schema_to_schemablocks
@@ -944,30 +943,45 @@ class TestArchiverTasks(ArchiverTestCase):
             assert registration._id in question['extra'][0]['viewUrl']
 
     @pytest.mark.usefixtures('mock_gravy_valet_get_verified_links')
-    def test_force_archive_skips_migration_for_registration_with_revision(self):
-        file_tree = file_tree_factory(0, 0, 0)
-        fake_file = file_factory()
-        file_tree['children'] = [fake_file]
+    def test_force_archive_rewrites_files_with_unapproved_revision(self):
         node = factories.NodeFactory(creator=self.user)
-        data = generate_file_input_metadata(node, [fake_file])
+        source_file = file_factory()
+        archived_id = id_factory()
+        file_tree = file_tree_factory(0, 0, 0)
+        file_tree['children'] = [dict(source_file, path=f'/{archived_id}')]
+
+        data = generate_file_input_metadata(node, [source_file])
+        file_key = next(iter(data))
+        data['summary'] = {'value': 'Original summary'}
         schema = generate_schema_from_data(data)
-        draft = factories.DraftRegistrationFactory(branched_from=node, registration_schema=schema, registration_metadata=data)
-        with test_utils.mock_archive(node, schema=schema, draft_registration=draft, autocomplete=True, autoapprove=True) as registration:
-            # An accepted and then updated registration has more than one schema response,
-            # which the rewrite cannot target. It must not fail the force-archive.
+        draft = factories.DraftRegistrationFactory(
+            branched_from=node, registration_schema=schema, registration_metadata=data,
+        )
+
+        with test_utils.mock_archive(node, draft_registration=draft, autoapprove=True) as registration:
             initial = registration.schema_responses.get()
-            initial.approvals_state_machine.set_state(ApprovalStates.APPROVED)
-            initial.save()
             with capture_notifications():
-                SchemaResponse.create_from_previous_response(
-                    initiator=registration.creator, previous_response=initial
+                revision = SchemaResponse.create_from_previous_response(
+                    initiator=registration.creator, previous_response=initial,
                 )
-            with mock.patch.object(BaseStorageAddon, '_get_file_tree', mock.Mock(return_value=file_tree)):
+            revision.update_responses({'summary': 'Unapproved edit'})
+
+            with mock.patch.object(BaseStorageAddon, '_get_file_tree', return_value=file_tree):
                 force_archive_command.archive(registration)
-        # The rewrite was skipped, so the references are left exactly as they were
+
         registration.refresh_from_db()
-        for key, question in registration.registered_meta[schema._id].items():
-            assert node._id in question['extra'][0]['viewUrl']
+        archived_path = f'/project/{registration._id}/files/osfstorage/{archived_id}'
+        archived_files = registration.registration_responses[file_key]
+        archived_file = archived_files[0]
+
+        assert archived_file['file_id'] == archived_id
+        assert archived_file['file_urls']['html'].endswith(archived_path)
+        assert archived_file['file_urls']['download'].endswith(f'/download/{archived_id}')
+        assert registration.registered_meta[schema._id][file_key]['extra'][0]['viewUrl'] == archived_path
+        assert initial.all_responses[file_key] == archived_files
+        assert revision.all_responses[file_key] == archived_files
+        assert registration.registration_responses['summary'] == 'Original summary'
+        assert revision.all_responses['summary'] == 'Unapproved edit'
 
 
 class TestArchiverUtils(ArchiverTestCase):
