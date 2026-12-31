@@ -3,10 +3,12 @@ import logging
 import unicodedata
 
 from collections import defaultdict
-from django.db.models import CharField, OuterRef, Subquery
+from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist
+from django.db.models import CharField, OuterRef, Q, Subquery
 from framework.auth import Auth
 from framework.utils import sanitize_html
 
+from osf.utils.workflows import ApprovalStates
 from website import settings
 from website.archiver import (
     StatResult, AggregateStatResult,
@@ -291,25 +293,33 @@ def migrate_file_metadata(dst):
     ).values_list('registration_response_key', flat=True)
     if not file_input_qids:
         return
-    # The rewrite below calls schema_responses.get(), which raises MultipleObjectsReturned
-    # for several objects. Skip it to not fail the archive.
-    response_count = dst.schema_responses.count()
-    if response_count != 1:
-        logger.warning(f'{dst._id}: skipping file metadata migration, {response_count} schema responses')
+    # The original response may still be awaiting approval during archiving.
+    # Unapproved revisions inherit unchanged file answers from that response.
+    is_original = Q(previous_response__isnull=True)
+    is_approved = Q(reviews_state=ApprovalStates.APPROVED.db_name)
+    try:
+        schema_response = dst.schema_responses.get(is_original | is_approved)
+    except (ObjectDoesNotExist, MultipleObjectsReturned):
+        logger.warning(
+            '%s: skipping file metadata migration, expected one original or approved schema response',
+            dst._id,
+        )
         return
     # get_file_map caches per worker process, not per task, so a retry would reuse the
     # possible incomplete file tree and the failed run produced and fail the same way.
     get_file_map.clear_cache()
     file_response_keys_by_hash = _get_file_response_hashes(dst, file_input_qids)
-    updated_file_responses = _get_updated_file_references(dst, file_response_keys_by_hash)
+    updated_file_responses = _get_updated_file_references(
+        dst, file_response_keys_by_hash, schema_response.all_responses,
+    )
 
     _validate_updated_responses(dst, file_input_qids, updated_file_responses)
 
     for qid, updated_response in updated_file_responses.items():
-        response_block = dst.schema_responses.get().response_blocks.get(schema_key=qid)
+        response_block = schema_response.response_blocks.get(schema_key=qid)
         response_block.set_response(updated_response)
 
-    dst.registration_responses = dst.schema_responses.get().all_responses
+    dst.registration_responses = schema_response.all_responses
     dst.registered_meta[schema._id] = dst.expand_registration_responses()
     dst.save()
 
@@ -332,13 +342,12 @@ def _get_file_response_hashes(registration, file_input_qids):
     return file_response_keys_by_hash
 
 
-def _get_updated_file_references(registration, file_response_keys_by_hash):
+def _get_updated_file_references(registration, file_response_keys_by_hash, original_responses):
     '''Loop through archived files to get the updated references for the registration responses.
 
     Returns a dictionary mapping each qid to its list of updated responses
     '''
     from osf.models import Guid
-    original_responses = registration.schema_responses.get().all_responses
     updated_file_responses = defaultdict(list)
     previous_node_id = ''
     for file_sha, file_info, archived_node_id in get_file_map(registration):
