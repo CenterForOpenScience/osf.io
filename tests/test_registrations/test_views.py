@@ -108,13 +108,16 @@ class TestDraftRegistrationViews(RegistrationsTestBase):
     def test_draft_before_register_page(self):
         url = self.draft_url('draft_before_register_page')
         res = self.app.get(url, auth=self.user.auth)
-        assert res.status_code == http_status.HTTP_200_OK
+        assert res.status_code == http_status.HTTP_302_FOUND
+        assert res.location == self.draft.absolute_url
 
     def test_get_draft_registration(self):
         url = self.draft_api_url('get_draft_registration')
         res = self.app.get(url, auth=self.user.auth)
         assert res.status_code == http_status.HTTP_200_OK
         assert res.json['pk'] == self.draft._id
+        assert 'before_register' not in res.json['urls']
+        assert res.json['urls']['register_page'] == self.draft.absolute_url
 
     def test_get_draft_registration_deleted(self):
         self.draft.deleted = timezone.now()

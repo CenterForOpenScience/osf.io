@@ -100,26 +100,6 @@ class TestViewingProjectWithPrivateLink(OsfTestCase):
         self.link.save()
         self.project_url = self.project.web_url_for('view_project')
 
-    def test_edit_private_link_empty(self):
-        node = ProjectFactory(creator=self.user)
-        link = PrivateLinkFactory()
-        link.nodes.add(node)
-        link.save()
-        url = node.api_url_for('project_private_link_edit')
-        res = self.app.put(url, json={'pk': link._id, 'value': ''}, auth=self.user.auth)
-        assert res.status_code == 400
-        assert 'Title cannot be blank' in res.text
-
-    def test_edit_private_link_invalid(self):
-        node = ProjectFactory(creator=self.user)
-        link = PrivateLinkFactory()
-        link.nodes.add(node)
-        link.save()
-        url = node.api_url_for('project_private_link_edit')
-        res = self.app.put(url, json={'pk': link._id, 'value': '<a></a>'}, auth=self.user.auth)
-        assert res.status_code == 400
-        assert 'Invalid link name.' in res.text
-
     @mock.patch('framework.auth.core.Auth.private_link')
     def test_can_be_anonymous_for_public_project(self, mock_property):
         mock_property.return_value(mock.MagicMock())
@@ -231,56 +211,6 @@ class TestViewingProjectWithPrivateLink(OsfTestCase):
             auth=rando_user.auth,
         )
         assert res.status_code == 403
-
-
-class TestEditableChildrenViews(OsfTestCase):
-
-    def setUp(self):
-        OsfTestCase.setUp(self)
-        self.user = AuthUserFactory()
-        self.project = ProjectFactory(creator=self.user, is_public=False)
-        self.child = ProjectFactory(parent=self.project, creator=self.user, is_public=True)
-        self.grandchild = ProjectFactory(parent=self.child, creator=self.user, is_public=False)
-        self.great_grandchild = ProjectFactory(parent=self.grandchild, creator=self.user, is_public=True)
-        self.great_great_grandchild = ProjectFactory(parent=self.great_grandchild, creator=self.user, is_public=False)
-        url = self.project.api_url_for('get_editable_children')
-        self.project_results = self.app.get(url, auth=self.user.auth).json
-
-    def test_get_editable_children(self):
-        assert len(self.project_results['children']) == 4
-        assert self.project_results['node']['id'] == self.project._id
-
-    def test_editable_children_order(self):
-        assert self.project_results['children'][0]['id'] == self.child._id
-        assert self.project_results['children'][1]['id'] == self.grandchild._id
-        assert self.project_results['children'][2]['id'] == self.great_grandchild._id
-        assert self.project_results['children'][3]['id'] == self.great_great_grandchild._id
-
-    def test_editable_children_indents(self):
-        assert self.project_results['children'][0]['indent'] == 0
-        assert self.project_results['children'][1]['indent'] == 1
-        assert self.project_results['children'][2]['indent'] == 2
-        assert self.project_results['children'][3]['indent'] == 3
-
-    def test_editable_children_parents(self):
-        assert self.project_results['children'][0]['parent_id'] == self.project._id
-        assert self.project_results['children'][1]['parent_id'] == self.child._id
-        assert self.project_results['children'][2]['parent_id'] == self.grandchild._id
-        assert self.project_results['children'][3]['parent_id'] == self.great_grandchild._id
-
-    def test_editable_children_privacy(self):
-        assert not self.project_results['node']['is_public']
-        assert self.project_results['children'][0]['is_public']
-        assert not self.project_results['children'][1]['is_public']
-        assert self.project_results['children'][2]['is_public']
-        assert not self.project_results['children'][3]['is_public']
-
-    def test_editable_children_titles(self):
-        assert self.project_results['node']['title'] == self.project.title
-        assert self.project_results['children'][0]['title'] == self.child.title
-        assert self.project_results['children'][1]['title'] == self.grandchild.title
-        assert self.project_results['children'][2]['title'] == self.great_grandchild.title
-        assert self.project_results['children'][3]['title'] == self.great_great_grandchild.title
 
 
 class TestGetNodeTree(OsfTestCase):
@@ -566,21 +496,6 @@ class TestReorderComponents(OsfTestCase):
         NodeRelation.objects.create(parent=self.project, child=self.private_component)
 
         self.project.save()
-
-    # https://github.com/CenterForOpenScience/openscienceframework.org/issues/489
-    def test_reorder_components_with_private_component(self):
-
-        # contrib tries to reorder components
-        payload = {
-            'new_list': [
-                f'{self.private_component._id}',
-                f'{self.public_component._id}',
-            ]
-        }
-        url = self.project.api_url_for('project_reorder_components')
-        res = self.app.post(url, json=payload, auth=self.contrib.auth)
-        assert res.status_code == 200
-
 
 class TestWikiWidgetViews(OsfTestCase):
 

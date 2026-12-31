@@ -12,6 +12,7 @@ import pytz
 
 from framework.database import autoload
 from framework.exceptions import HTTPError
+from framework.flask import redirect
 
 from osf.utils.sanitize import strip_html
 from osf.utils.permissions import ADMIN
@@ -27,7 +28,6 @@ from website import settings
 
 from website.project.metadata.schemas import METASCHEMA_ORDERING
 from website.project.metadata.utils import serialize_meta_schema, serialize_draft_registration
-from website.project.utils import serialize_node
 
 autoload_draft = functools.partial(autoload, DraftRegistration, 'draft_id', 'draft')
 
@@ -108,15 +108,8 @@ def check_draft_state(draft):
 @must_be_contributor_and_not_group_member
 @must_be_branched_from_node
 def draft_before_register_page(auth, node, draft, *args, **kwargs):
-    """Allow the user to select an embargo period and confirm registration
-
-    :return: serialized Node + DraftRegistration
-    :rtype: dict
-    """
-    ret = serialize_node(node, auth, primary=True)
-
-    ret['draft'] = serialize_draft_registration(draft, auth)
-    return ret
+    """Redirect legacy draft registration URLs to the current review page."""
+    return redirect(draft.absolute_url)
 
 
 @must_have_permission(ADMIN)

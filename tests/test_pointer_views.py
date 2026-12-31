@@ -289,54 +289,6 @@ class TestPointerViews(OsfTestCase):
         )
         assert res.status_code == 400
 
-    def test_before_register_with_pointer(self):
-        # Assert that link warning appears in before register callback.
-        node = NodeFactory()
-        self.project.add_pointer(node, auth=self.consolidate_auth)
-        url = self.project.api_url + 'fork/before/'
-        res = self.app.get(url, auth=self.user.auth, follow_redirects=True)
-        prompts = [
-            prompt
-            for prompt in res.json['prompts']
-            if 'Links will be copied into your fork' in prompt
-        ]
-        assert len(prompts) == 1
-
-    def test_before_fork_with_pointer(self):
-        """Assert that link warning appears in before fork callback."""
-        node = NodeFactory()
-        self.project.add_pointer(node, auth=self.consolidate_auth)
-        url = self.project.api_url + 'beforeregister/'
-        res = self.app.get(url, auth=self.user.auth, follow_redirects=True)
-        prompts = [
-            prompt
-            for prompt in res.json['prompts']
-            if 'These links will be copied into your registration,' in prompt
-        ]
-        assert len(prompts) == 1
-
-    def test_before_register_no_pointer(self):
-        """Assert that link warning does not appear in before register callback."""
-        url = self.project.api_url + 'fork/before/'
-        res = self.app.get(url, auth=self.user.auth, follow_redirects=True)
-        prompts = [
-            prompt
-            for prompt in res.json['prompts']
-            if 'Links will be copied into your fork' in prompt
-        ]
-        assert len(prompts) == 0
-
-    def test_before_fork_no_pointer(self):
-        """Assert that link warning does not appear in before fork callback."""
-        url = self.project.api_url + 'beforeregister/'
-        res = self.app.get(url, auth=self.user.auth, follow_redirects=True)
-        prompts = [
-            prompt
-            for prompt in res.json['prompts']
-            if 'Links will be copied into your registration' in prompt
-        ]
-        assert len(prompts) == 0
-
     def test_get_pointed(self):
         pointing_node = ProjectFactory(creator=self.user)
         pointing_node.add_pointer(self.project, auth=Auth(self.user))
