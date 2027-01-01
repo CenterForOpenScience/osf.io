@@ -1,4 +1,4 @@
-from osf_tests.factories import ProjectFactory, NodeFactory, AuthUserFactory, NodeRequestFactory
+from osf_tests.factories import ProjectFactory, AuthUserFactory, NodeRequestFactory
 from osf.utils import workflows
 from osf.utils import permissions
 from tests.base import OsfTestCase
@@ -116,40 +116,3 @@ class TestContributorViews(OsfTestCase):
         assert len(res.json['contributors']) == 3
         # There should be two 'more' contributors not shown
         assert res.json['more'] == 2
-
-    def test_get_contributors_from_parent(self):
-        self.project.add_contributor(
-            AuthUserFactory(),
-            auth=self.auth,
-            visible=True,
-        )
-        self.project.add_contributor(
-            AuthUserFactory(),
-            auth=self.auth,
-            visible=False,
-        )
-        component = NodeFactory(parent=self.project, creator=self.user)
-
-        user_already_on_component = AuthUserFactory()
-        component.add_contributor(
-            user_already_on_component,
-            auth=self.auth,
-            visible=True,
-        )
-        self.project.add_contributor(
-            user_already_on_component,
-            auth=self.auth,
-            visible=True,
-        )
-
-        self.project.save()
-        component.save()
-
-        url = component.api_url_for('get_contributors_from_parent')
-        res = self.app.get(url, auth=self.user.auth)
-        # Should be all contributors, client-side handles marking
-        # contributors that are already added to the child.
-
-        ids = [contrib['id'] for contrib in res.json['contributors']]
-        assert user_already_on_component.id not in ids
-        assert len(res.json['contributors']) == 2

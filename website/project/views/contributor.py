@@ -3,22 +3,19 @@ from rest_framework import status as http_status
 from flask import request
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from django.db import IntegrityError
 
 from framework import forms, status
 from framework.auth import cas
 from framework.auth.core import get_user, generate_verification_key
-from framework.auth.decorators import block_bing_preview, collect_auth, must_be_logged_in
+from framework.auth.decorators import block_bing_preview, collect_auth
 from framework.auth.forms import PasswordForm, SetEmailAndPasswordForm
 from framework.auth.signals import user_registered
 from framework.auth.utils import validate_email, validate_recaptcha
 from framework.exceptions import HTTPError
 from framework.flask import redirect  # VOL-aware redirect
 from framework.sessions import get_session
-from framework.transactions.handlers import no_auto_transaction
 from framework.utils import get_timestamp, throttle_period_expired
 from osf.models import Tag, Node
-from osf.exceptions import NodeStateError
 from osf.models import (
     AbstractNode,
     DraftRegistration,
@@ -29,11 +26,9 @@ from osf.models import (
     NotificationTypeEnum
 )
 from osf.utils import sanitize
-from osf.utils.permissions import ADMIN
 from website import language, settings
 from website.profile import utils as profile_utils
-from website.project.decorators import (must_have_permission, must_be_valid_project, must_not_be_registration,
-                                        must_be_contributor_or_public, must_be_contributor)
+from website.project.decorators import must_be_valid_project, must_be_contributor_or_public
 from website.project.views.node import serialize_preprints
 from website.project.model import has_anonymous_link
 from website.project.signals import unreg_contributor_added, contributor_added
@@ -125,26 +120,6 @@ def get_contributors(auth, node, **kwargs):
         return {'contributors': contribs}
 
 
-@must_be_logged_in
-@must_be_valid_project
-def get_contributors_from_parent(auth, node, **kwargs):
-
-    parent = node.parent_node
-
-    if not parent:
-        raise HTTPError(http_status.HTTP_400_BAD_REQUEST)
-
-    if not node.can_view(auth):
-        raise HTTPError(http_status.HTTP_403_FORBIDDEN)
-
-    contribs = [
-        profile_utils.add_contributor_json(contrib, node=node)
-        for contrib in parent.contributors if contrib not in node.contributors
-    ]
-
-    return {'contributors': contribs}
-
-
 def deserialize_contributors(node, user_dicts, auth, validate=False):
     """View helper that returns a list of User objects from a list of
     serialized users (dicts). The users in the list may be registered or
@@ -229,119 +204,6 @@ def finalize_invitation(
                 notify=True,
                 notification_type=notification_type
             )
-
-
-@no_auto_transaction
-@must_be_valid_project  # injects project
-@must_have_permission(ADMIN)
-@must_not_be_registration
-def project_manage_contributors(auth, node, **kwargs):
-    """Reorder and remove contributors.
-
-    :param Auth auth: Consolidated authorization
-    :param-json list contributors: Ordered list of contributors represented as
-        dictionaries of the form:
-        {'id': <id>, 'permission': <One of 'read', 'write', 'admin'>}
-    :raises: HTTPError(400) if contributors to be removed are not in list
-        or if no admin users would remain after changes were applied
-
-    """
-    contributors = request.json.get('contributors')
-
-    # Update permissions and order
-    try:
-        node.manage_contributors(contributors, auth=auth, save=True)
-    except (ValueError, NodeStateError) as error:
-        raise HTTPError(http_status.HTTP_400_BAD_REQUEST, data={'message_long': error.args[0]})
-    except IntegrityError as error:
-        status.push_status_message(
-            'You cannot make an institutional curator a bibliographic contributor.',
-            kind='error',
-            trust=False
-        )
-        raise HTTPError(http_status.HTTP_409_CONFLICT, data={'message_long': error.args[0]})
-
-    # If user has removed herself from project, alert; redirect to
-    # node summary if node is public, else to user's my_projects page
-    if not node.is_contributor_or_group_member(auth.user):
-        status.push_status_message(
-            'You have removed yourself as a contributor from this project',
-            kind='success',
-            trust=False
-        )
-        if node.is_public:
-            return {'redirectUrl': node.url}
-        return {'redirectUrl': web_url_for('my_projects')}
-    # Else if user has revoked her admin permissions, alert and stay on
-    # current page
-    if not node.has_permission(auth.user, ADMIN):
-        status.push_status_message(
-            'You have removed your administrative privileges for this project',
-            kind='success',
-            trust=False
-        )
-    if node.is_public:
-        node.update_search()
-    # Else stay on current page
-    return {}
-
-
-@must_be_valid_project  # returns project
-@must_be_contributor
-@must_not_be_registration
-def project_remove_contributor(auth, **kwargs):
-    """Remove a contributor from a list of nodes.
-
-    :param Auth auth: Consolidated authorization
-    :raises: HTTPError(400) if contributors to be removed are not in list
-        or if no admin users would remain after changes were applied
-
-    """
-    contributor_id = request.get_json()['contributorID']
-    node_ids = request.get_json()['nodeIDs']
-    contributor = OSFUser.load(contributor_id)
-    if contributor is None:
-        raise HTTPError(http_status.HTTP_400_BAD_REQUEST, data={'message_long': 'Contributor not found.'})
-    redirect_url = {}
-    parent_id = node_ids[0]
-    for node_id in node_ids:
-        # Update permissions and order
-        node = AbstractNode.load(node_id)
-
-        # Forbidden unless user is removing herself
-        if not node.has_permission(auth.user, ADMIN):
-            if auth.user != contributor:
-                raise HTTPError(http_status.HTTP_403_FORBIDDEN)
-
-        if node.visible_contributors.count() == 1 \
-                and node.visible_contributors[0] == contributor:
-            raise HTTPError(http_status.HTTP_403_FORBIDDEN, data={
-                'message_long': 'Must have at least one bibliographic contributor'
-            })
-
-        nodes_removed = node.remove_contributor(contributor, auth=auth)
-        # remove_contributor returns false if there is not one admin or visible contributor left after the move.
-        if not nodes_removed:
-            raise HTTPError(http_status.HTTP_400_BAD_REQUEST, data={
-                'message_long': 'Could not remove contributor.'})
-
-        # On parent node, if user has removed herself from project, alert; redirect to
-        # node summary if node is public, else to user's my_projects page
-        if not node.is_contributor_or_group_member(auth.user) and node_id == parent_id:
-            status.push_status_message(
-                'You have removed yourself as a contributor from this project',
-                kind='success',
-                trust=False,
-                id='remove_self_contrib'
-            )
-            if node.is_public:
-                redirect_url = {'redirectUrl': node.url}
-            else:
-                redirect_url = {'redirectUrl': web_url_for('my_projects')}
-
-        if node.is_public:
-            node.update_search()
-    return redirect_url
 
 
 def send_claim_registered_email(claimer, unclaimed_user, node, throttle=24 * 3600):
@@ -853,47 +715,6 @@ def _add_related_claimed_tag_to_user(pid, user):
         preprint_claimed_tag, created = Tag.all_tags.get_or_create(name=provider_claimed_tag(provider_id, 'preprint'),
                                                                    system=True)
         user.add_system_tag(preprint_claimed_tag)
-
-
-@must_be_valid_project
-@must_have_permission(ADMIN)
-@must_not_be_registration
-def invite_contributor_post(node, **kwargs):
-    """API view for inviting an unregistered user. Performs validation, but does not actually invite the user.
-
-    Expects JSON arguments with 'fullname' (required) and email (not required).
-    """
-    fullname = request.json.get('fullname').strip()
-    email = request.json.get('email')
-    # Validate and sanitize inputs as needed. Email will raise error if invalid.
-    fullname = sanitize.strip_html(fullname)
-    if email:
-        email = email.lower().strip()
-        try:
-            validate_email(email)
-        except ValidationError as e:
-            return {'status': 400, 'message': e.message}, 400
-
-    if not fullname:
-        return {'status': 400, 'message': 'Full name field cannot be empty'}, 400
-
-    # Check if email is in the database
-    user = get_user(email=email)
-    if user:
-        if node.is_contributor(user):
-            msg = 'User with this email address is already a contributor to this project.'
-            return {'status': 400, 'message': msg}, 400
-        elif not user.is_confirmed:
-            serialized = profile_utils.serialize_unregistered(fullname, email)
-        else:
-            serialized = profile_utils.add_contributor_json(user)
-            # use correct display name
-            serialized['fullname'] = fullname
-            serialized['email'] = email
-    else:
-        # Create a placeholder
-        serialized = profile_utils.serialize_unregistered(fullname, email)
-    return {'status': 'success', 'contributor': serialized}
 
 
 @must_be_contributor_or_public

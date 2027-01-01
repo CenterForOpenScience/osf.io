@@ -3,12 +3,10 @@ from unittest import mock
 
 import pytest
 from django.core.exceptions import ValidationError
-from rest_framework import status as http_status
 
-from framework import auth
 from framework.auth import Auth
 from framework.exceptions import HTTPError
-from osf.models import NodeRelation, NotificationTypeEnum
+from osf.models import NotificationTypeEnum
 from osf.utils import permissions
 from osf_tests.factories import (
     fake_email,
@@ -247,80 +245,13 @@ class TestAddingContributorViews(OsfTestCase):
         with capture_notifications():
             self.project.use_as_template(auth=Auth(self.creator))
 
+
 class TestUserInviteViews(OsfTestCase):
 
     def setUp(self):
         super().setUp()
         self.user = AuthUserFactory()
         self.project = ProjectFactory(creator=self.user)
-        self.invite_url = f'/api/v1/project/{self.project._primary_key}/invite_contributor/'
-
-    def test_invite_contributor_post_if_not_in_db(self):
-        name, email = fake.name(), fake_email()
-        res = self.app.post(
-            self.invite_url,
-            json={'fullname': name, 'email': email},
-            auth=self.user.auth,
-        )
-        contrib = res.json['contributor']
-        assert contrib['id'] is None
-        assert contrib['fullname'] == name
-        assert contrib['email'] == email
-
-    def test_invite_contributor_post_if_unreg_already_in_db(self):
-        # A n unreg user is added to a different project
-        name, email = fake.name(), fake_email()
-        project2 = ProjectFactory()
-        unreg_user = project2.add_unregistered_contributor(fullname=name, email=email,
-                                                           auth=Auth(project2.creator))
-        project2.save()
-        res = self.app.post(self.invite_url,
-                                 json={'fullname': name, 'email': email}, auth=self.user.auth)
-        expected = add_contributor_json(unreg_user)
-        expected['fullname'] = name
-        expected['email'] = email
-        assert res.json['contributor'] == expected
-
-    def test_invite_contributor_post_if_email_already_registered(self):
-        reg_user = UserFactory()
-        name, email = fake.name(), reg_user.username
-        # Tries to invite user that is already registered - this is now permitted.
-        res = self.app.post(self.invite_url,
-                                 json={'fullname': name, 'email': email},
-                                 auth=self.user.auth)
-        contrib = res.json['contributor']
-        assert contrib['id'] == reg_user._id
-        assert contrib['fullname'] == name
-        assert contrib['email'] == email
-
-    def test_invite_contributor_post_if_user_is_already_contributor(self):
-        unreg_user = self.project.add_unregistered_contributor(
-            fullname=fake.name(), email=fake_email(),
-            auth=Auth(self.project.creator)
-        )
-        self.project.save()
-        # Tries to invite unreg user that is already a contributor
-        res = self.app.post(self.invite_url,
-                                 json={'fullname': fake.name(), 'email': unreg_user.username},
-                                 auth=self.user.auth)
-        assert res.status_code == http_status.HTTP_400_BAD_REQUEST
-
-    def test_invite_contributor_with_no_email(self):
-        name = fake.name()
-        res = self.app.post(self.invite_url,
-                                 json={'fullname': name, 'email': None}, auth=self.user.auth)
-        assert res.status_code == http_status.HTTP_200_OK
-        data = res.json
-        assert data['status'] == 'success'
-        assert data['contributor']['fullname'] == name
-        assert data['contributor']['email'] is None
-        assert not data['contributor']['registered']
-
-    def test_invite_contributor_requires_fullname(self):
-        res = self.app.post(self.invite_url,
-                                 json={'email': 'brian@queen.com', 'fullname': ''}, auth=self.user.auth,
-                                 )
-        assert res.status_code == http_status.HTTP_400_BAD_REQUEST
 
     def test_send_claim_email_to_given_email(self):
         project = ProjectFactory()

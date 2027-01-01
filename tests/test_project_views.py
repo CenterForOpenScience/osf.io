@@ -9,13 +9,11 @@ from rest_framework import status as http_status
 
 from api_tests.utils import create_test_file
 from framework.auth import Auth
-from osf.models import NodeLog
 from osf.utils import permissions
 from osf_tests.factories import (
     AuthUserFactory,
     InstitutionFactory,
     NodeFactory,
-    PrivateLinkFactory,
     ProjectFactory,
     RegistrationFactory,
 )
@@ -30,7 +28,6 @@ class TestProjectViews(OsfTestCase):
         super().setUp()
         self.user1 = AuthUserFactory()
         self.user1.save()
-        self.consolidate_auth1 = Auth(user=self.user1)
         self.auth = self.user1.auth
         self.user2 = AuthUserFactory()
         self.curator = AuthUserFactory()
@@ -101,20 +98,6 @@ class TestProjectViews(OsfTestCase):
         assert inst1 in user.get_affiliated_institutions()
         assert inst2 in user.get_affiliated_institutions()
 
-    def test_edit_title_empty(self):
-        node = ProjectFactory(creator=self.user1)
-        url = node.api_url_for('edit_node')
-        res = self.app.post(url, json={'name': 'title', 'value': ''}, auth=self.user1.auth)
-        assert res.status_code == 400
-        assert 'Title cannot be blank' in res.text
-
-    def test_edit_title_invalid(self):
-        node = ProjectFactory(creator=self.user1)
-        url = node.api_url_for('edit_node')
-        res = self.app.post(url, json={'name': 'title', 'value': '<a></a>'}, auth=self.user1.auth)
-        assert res.status_code == 400
-        assert 'Invalid title.' in res.text
-
     def test_view_project_doesnt_select_for_update(self):
         node = ProjectFactory(creator=self.user1)
         url = node.api_url_for('view_project')
@@ -146,15 +129,6 @@ class TestProjectViews(OsfTestCase):
         assert 'Private Project' not in res.text
         assert 'parent project' in res.text
 
-    def test_edit_description(self):
-        self.app.post(
-            f'/api/v1/project/{self.project._id}/edit/',
-            json={'name': 'description', 'value': 'Deep-fried'},
-            auth=self.auth
-        )
-        self.project.reload()
-        assert self.project.description == 'Deep-fried'
-
     def test_project_api_url(self):
         url = self.project.api_url
         res = self.app.get(url, auth=self.auth)
@@ -174,78 +148,6 @@ class TestProjectViews(OsfTestCase):
         assert 'registered_from_url' in data['node']
         # TODO: Test "parent" and "user" output
 
-    def test_project_remove_self_only_admin(self):
-        # User 1 removes user2
-        res = self.app.post(
-            self.project.api_url_for('project_remove_contributor'),
-            json={
-                'contributorID': self.user1._id,
-                'nodeIDs': [
-                    self.project._id
-                ]
-            },
-            auth=self.auth,
-            follow_redirects=True
-        )
-
-        self.project.reload()
-        assert res.status_code == 400
-        assert res.json['message_long'] == 'Could not remove contributor.'
-        assert self.user1 in self.project.contributors
-
-    def test_edit_node_title(self):
-        # The title is changed though posting form data
-        self.app.post(
-            f'/api/v1/project/{self.project._id}/edit/',
-            json={
-                'name': 'title',
-                'value': 'Bacon'
-            },
-            auth=self.auth,
-            follow_redirects=True
-        )
-        self.project.reload()
-        # The title was changed
-        assert self.project.title == 'Bacon'
-        # A log event was saved
-        assert self.project.logs.latest().action == 'edit_title'
-
-    def test_add_tag(self):
-        self.app.post(
-            self.project.api_url_for('project_add_tag'),
-            json={
-                'tag': "foo'ta#@%#%^&g?"
-            },
-            auth=self.auth
-        )
-        self.project.reload()
-        assert "foo'ta#@%#%^&g?" in self.project.tags.values_list('name', flat=True)
-        assert "foo'ta#@%#%^&g?" == self.project.logs.latest().params['tag']
-
-    def test_remove_tag(self):
-        self.project.add_tag("foo'ta#@%#%^&g?", auth=self.consolidate_auth1, save=True)
-        assert "foo'ta#@%#%^&g?" in self.project.tags.values_list('name', flat=True)
-        url = self.project.api_url_for('project_remove_tag')
-        self.app.delete(url, json={'tag': "foo'ta#@%#%^&g?"}, auth=self.auth)
-        self.project.reload()
-        assert "foo'ta#@%#%^&g?" not in self.project.tags.values_list('name', flat=True)
-        latest_log = self.project.logs.latest()
-        assert 'tag_removed' == latest_log.action
-        assert "foo'ta#@%#%^&g?" == latest_log.params['tag']
-
-    # Regression test for #OSF-5257
-    def test_removal_empty_tag_throws_error(self):
-        url = self.project.api_url_for('project_remove_tag')
-        res = self.app.delete(url, json={'tag': ''}, auth=self.auth)
-        assert res.status_code == http_status.HTTP_400_BAD_REQUEST
-
-    # Regression test for #OSF-5257
-    def test_removal_unknown_tag_throws_error(self):
-        self.project.add_tag('narf', auth=self.consolidate_auth1, save=True)
-        url = self.project.api_url_for('project_remove_tag')
-        res = self.app.delete(url, json={'tag': 'troz'}, auth=self.auth)
-        assert res.status_code == http_status.HTTP_409_CONFLICT
-
     def test_suspended_project(self):
         node = NodeFactory(parent=self.project, creator=self.user1)
         node.remove_node(Auth(self.user1))
@@ -255,67 +157,6 @@ class TestProjectViews(OsfTestCase):
         url = node.api_url
         res = self.app.get(url)
         assert res.status_code == 451
-
-    def test_private_link_edit_name(self):
-        link = PrivateLinkFactory(name='link')
-        link.nodes.add(self.project)
-        link.save()
-        assert link.name == 'link'
-        url = self.project.api_url + 'private_link/edit/'
-        self.app.put(
-            url,
-            json={'pk': link._id, 'value': 'new name'},
-            auth=self.auth, follow_redirects=True)
-        self.project.reload()
-        link.reload()
-        assert link.name == 'new name'
-
-    def test_remove_private_link(self):
-        link = PrivateLinkFactory()
-        link.nodes.add(self.project)
-        link.save()
-        url = self.project.api_url_for('remove_private_link')
-        self.app.delete(
-            url,
-            json={'private_link_id': link._id},
-            auth=self.auth,
-            follow_redirects=True
-        )
-        self.project.reload()
-        link.reload()
-        assert link.is_deleted
-
-    def test_remove_private_link_log(self):
-        link = PrivateLinkFactory()
-        link.nodes.add(self.project)
-        link.save()
-        url = self.project.api_url_for('remove_private_link')
-        self.app.delete(
-            url,
-            json={'private_link_id': link._id},
-            auth=self.auth,
-            follow_redirects=True
-        )
-
-        last_log = self.project.logs.latest()
-        assert last_log.action == NodeLog.VIEW_ONLY_LINK_REMOVED
-        assert not last_log.params.get('anonymous_link')
-
-    def test_remove_private_link_anonymous_log(self):
-        link = PrivateLinkFactory(anonymous=True)
-        link.nodes.add(self.project)
-        link.save()
-        url = self.project.api_url_for('remove_private_link')
-        self.app.delete(
-            url,
-            json={'private_link_id': link._id},
-            auth=self.auth,
-            follow_redirects=True
-        )
-
-        last_log = self.project.logs.latest()
-        assert last_log.action == NodeLog.VIEW_ONLY_LINK_REMOVED
-        assert last_log.params.get('anonymous_link')
 
     def test_remove_component(self):
         node = NodeFactory(parent=self.project, creator=self.user1)

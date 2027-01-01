@@ -14,7 +14,7 @@ from tests.base import OsfTestCase
 
 from framework.auth import Auth
 from tests.utils import capture_notifications
-from website.project.views.node import _view_project, _get_children, _get_readable_descendants
+from website.project.views.node import _view_project, _get_readable_descendants
 from website.views import serialize_node_summary
 from website.profile import utils
 from website import filters, settings
@@ -114,32 +114,6 @@ class TestNodeSerializers(OsfTestCase):
 
         # serialized result should have is_registration
         assert res['is_registration']
-
-    # https://openscience.atlassian.net/browse/OSF-4618
-    def test_get_children_only_returns_child_nodes_with_admin_permissions(self):
-        user = UserFactory()
-        admin_project = ProjectFactory()
-        admin_project.add_contributor(user, auth=Auth(admin_project.creator),
-                                      permissions=permissions.ADMIN)
-        admin_project.save()
-
-        admin_component = NodeFactory(parent=admin_project)
-        admin_component.add_contributor(user, auth=Auth(admin_component.creator),
-                                        permissions=permissions.ADMIN)
-        admin_component.save()
-
-        read_and_write = NodeFactory(parent=admin_project)
-        read_and_write.add_contributor(user, auth=Auth(read_and_write.creator),
-                                       permissions=permissions.WRITE)
-        read_and_write.save()
-        read_only = NodeFactory(parent=admin_project)
-        read_only.add_contributor(user, auth=Auth(read_only.creator),
-                                  permissions=permissions.READ)
-        read_only.save()
-
-        non_contributor = NodeFactory(parent=admin_project)
-        components = _get_children(admin_project, Auth(user))
-        assert len(components) == 1
 
     def test_serialize_node_summary_private_fork_should_include_is_fork(self):
         user = UserFactory()

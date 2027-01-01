@@ -1031,7 +1031,8 @@ def make_url_map(app):
             ],
             'get',
             project_views.drafts.draft_before_register_page,
-            OsfWebRenderer('project/register_draft.mako', trust=False)),
+            notemplate,
+        ),
 
         Rule(
             [
@@ -1207,8 +1208,6 @@ def make_url_map(app):
             '/project/<pid>/node/<nid>/contributors_abbrev/',
         ], 'get', project_views.contributor.get_node_contributors_abbrev, json_renderer),
 
-        Rule('/tags/<tag>/', 'get', project_views.tag.project_tag, json_renderer),
-
         Rule([
             '/project/<pid>/',
             '/project/<pid>/node/<nid>/',
@@ -1272,59 +1271,6 @@ def make_url_map(app):
             '/project/<pid>/node/<nid>/get_contributors/',
         ], 'get', project_views.contributor.get_contributors, json_renderer),
 
-        Rule([
-            '/project/<pid>/get_contributors_from_parent/',
-            '/project/<pid>/node/<nid>/get_contributors_from_parent/',
-        ], 'get', project_views.contributor.get_contributors_from_parent, json_renderer),
-
-        # Reorder contributors
-        Rule(
-            [
-                '/project/<pid>/contributors/manage/',
-                '/project/<pid>/node/<nid>/contributors/manage/',
-            ],
-            'POST',
-            project_views.contributor.project_manage_contributors,
-            json_renderer,
-        ),
-
-        Rule(
-            [
-                '/project/<pid>/contributor/remove/',
-                '/project/<pid>/node/<nid>/contributor/remove/',
-            ],
-            'POST',
-            project_views.contributor.project_remove_contributor,
-            json_renderer,
-        ),
-
-        Rule([
-            '/project/<pid>/get_editable_children/',
-            '/project/<pid>/node/<nid>/get_editable_children/',
-        ], 'get', project_views.node.get_editable_children, json_renderer),
-
-
-        # Private Link
-        Rule([
-            '/project/<pid>/private_link/',
-            '/project/<pid>/node/<nid>/private_link/',
-        ], 'post', project_views.node.project_generate_private_link_post, json_renderer),
-
-        Rule([
-            '/project/<pid>/private_link/edit/',
-            '/project/<pid>/node/<nid>/private_link/edit/',
-        ], 'put', project_views.node.project_private_link_edit, json_renderer),
-
-        Rule([
-            '/project/<pid>/private_link/',
-            '/project/<pid>/node/<nid>/private_link/',
-        ], 'delete', project_views.node.remove_private_link, json_renderer),
-
-        Rule([
-            '/project/<pid>/private_link/',
-            '/project/<pid>/node/<nid>/private_link/',
-        ], 'get', project_views.node.private_link_table, json_renderer),
-
         # Create, using existing project as a template
         Rule([
             '/project/new/<nid>/',
@@ -1352,37 +1298,7 @@ def make_url_map(app):
             json_renderer,
         ),
 
-        # Reorder components
-        Rule('/project/<pid>/reorder_components/', 'post',
-             project_views.node.project_reorder_components, json_renderer),
-
-        # Edit node
-        Rule([
-            '/project/<pid>/edit/',
-            '/project/<pid>/node/<nid>/edit/',
-        ], 'post', project_views.node.edit_node, json_renderer),
-
-        # Add / remove tags
-        Rule([
-            '/project/<pid>/tags/',
-            '/project/<pid>/node/<nid>/tags/',
-            '/project/<pid>/tags/<tag>/',
-            '/project/<pid>/node/<nid>/tags/<tag>/',
-        ], 'post', project_views.tag.project_add_tag, json_renderer),
-        Rule([
-            '/project/<pid>/tags/',
-            '/project/<pid>/node/<nid>/tags/',
-            '/project/<pid>/tags/<tag>/',
-            '/project/<pid>/node/<nid>/tags/<tag>/',
-        ], 'delete', project_views.tag.project_remove_tag, json_renderer),
-
         # Forks
-        Rule(
-            [
-                '/project/<pid>/fork/before/',
-                '/project/<pid>/node/<nid>/fork/before/',
-            ], 'get', project_views.node.project_before_fork, json_renderer,
-        ),
         Rule(
             [
                 '/project/<pid>/pointer/fork/',
@@ -1391,10 +1307,6 @@ def make_url_map(app):
         ),
 
         # Registrations
-        Rule([
-            '/project/<pid>/beforeregister/',
-            '/project/<pid>/node/<nid>/beforeregister',
-        ], 'get', project_views.register.project_before_register, json_renderer),
         Rule([
             '/project/<pid>/withdraw/',
             '/project/<pid>/node/<nid>/withdraw/'
@@ -1480,36 +1392,6 @@ def make_url_map(app):
             json_renderer,
         ),
 
-        Rule(
-            [
-                '/project/<pid>/settings/comments/',
-                '/project/<pid>/node/<nid>/settings/comments/',
-            ],
-            'post',
-            project_views.node.configure_comments,
-            json_renderer,
-        ),
-
-        Rule(
-            [
-                '/project/<pid>/settings/requests/',
-                '/project/<pid>/node/<nid>/settings/requests/',
-            ],
-            'post',
-            project_views.node.configure_requests,
-            json_renderer,
-        ),
-
-        # Invite Users
-        Rule(
-            [
-                '/project/<pid>/invite_contributor/',
-                '/project/<pid>/node/<nid>/invite_contributor/'
-            ],
-            'post',
-            project_views.contributor.invite_contributor_post,
-            json_renderer
-        )
     ], prefix='/api/v1')
 
     # Set up static routing for addons and providers

@@ -6,7 +6,6 @@ import waffle
 
 from flask import request
 from django.apps import apps
-from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db.models import OuterRef, Subquery
 
@@ -19,17 +18,14 @@ from osf.external.gravy_valet.request_helpers import get_gv_citation_url_list_fo
 from osf.external.gravy_valet.translations import EphemeralAddonConfig
 from api.waffle.utils import flag_is_active, storage_i18n_flag_active, storage_usage_flag_active
 from framework.exceptions import HTTPError
-from osf.models.nodelog import NodeLog
 from osf.utils.functional import rapply
 from osf.utils.registrations import strip_registered_meta_comments
 from osf.utils import sanitize
 from osf import features
 
-from website import language
-
 from website.util import rubeus
 from osf.exceptions import NodeStateError
-from website.project import new_node, new_private_link
+from website.project import new_node
 from website.project.decorators import (
     must_be_contributor_or_public_but_not_anonymized,
     must_be_contributor_or_public,
@@ -40,15 +36,15 @@ from website.project.decorators import (
 )
 from osf.utils.tokens import process_token_or_pass
 from website.util.rubeus import collect_addon_js
-from website.project.model import has_anonymous_link, NodeUpdateError, validate_title
+from website.project.model import has_anonymous_link, NodeUpdateError
 from website.project.forms import NewNodeForm
 from website.project.utils import sizeof_fmt, get_storage_limits_css
 from website.project.metadata.utils import serialize_meta_schemas
 from addons.wiki.models import WikiPage
-from osf.models import AbstractNode, Collection, Contributor, Guid, PrivateLink, Node, NodeRelation, Preprint
+from osf.models import AbstractNode, Collection, Contributor, Guid, Node, NodeRelation, Preprint
 from osf.models.licenses import serialize_node_license_record
 from osf.utils.sanitize import strip_html
-from osf.utils.permissions import ADMIN, READ, WRITE, CREATOR_PERMISSIONS, ADMIN_NODE
+from osf.utils.permissions import ADMIN, READ, WRITE, CREATOR_PERMISSIONS
 from osf.utils.workflows import CollectionSubmissionStates
 from website import settings
 from website.views import find_bookmark_collection
@@ -64,42 +60,6 @@ from osf.metadata.tools import pls_gather_metadata_file
 
 r_strip_html = lambda collection: rapply(collection, strip_html)
 logger = logging.getLogger(__name__)
-
-
-@must_be_valid_project
-@must_have_permission(WRITE)
-def edit_node(auth, node, **kwargs):
-    post_data = request.json
-    edited_field = post_data.get('name')
-    value = post_data.get('value', '')
-
-    new_val = None
-    if edited_field == 'title':
-        try:
-            node.set_title(value, auth=auth)
-        except ValidationError as e:
-            raise HTTPError(
-                http_status.HTTP_400_BAD_REQUEST,
-                data=dict(message_long=str(e))
-            )
-        new_val = node.title
-    elif edited_field == 'description':
-        node.set_description(value, auth=auth)
-        new_val = node.description
-    elif edited_field == 'category':
-        node.category = new_val = value
-
-    try:
-        node.save()
-    except ValidationError as e:
-        raise HTTPError(
-            http_status.HTTP_400_BAD_REQUEST,
-            data=dict(message_long=str(e))
-        )
-    return {
-        'status': 'success',
-        'newValue': new_val  # Used by x-editable  widget to reflect changes made by sanitizer
-    }
 
 
 ##############################################################################
@@ -227,23 +187,6 @@ def project_new_node(auth, node, **kwargs):
     else:
         push_errors_to_status(form.errors)
     raise HTTPError(http_status.HTTP_400_BAD_REQUEST, redirect_url=node.url)
-
-
-@must_be_logged_in
-@must_be_valid_project
-def project_before_fork(auth, node, **kwargs):
-    user = auth.user
-
-    prompts = node.callback('before_fork', user=user)
-
-    if node.has_pointers_recursive:
-        prompts.append(
-            language.BEFORE_FORK_HAS_POINTERS.format(
-                category=node.project_or_component
-            )
-        )
-
-    return {'prompts': prompts}
 
 
 @must_be_logged_in
@@ -412,27 +355,6 @@ def node_contributors(auth, node, **kwargs):
     return ret
 
 
-@must_have_permission(ADMIN)
-def configure_comments(node, **kwargs):
-    comment_level = request.json.get('commentLevel')
-    if not comment_level:
-        node.comment_level = None
-    elif comment_level in ['public', 'private']:
-        node.comment_level = comment_level
-    else:
-        raise HTTPError(http_status.HTTP_400_BAD_REQUEST)
-    node.save()
-
-
-@must_have_permission(ADMIN)
-@must_not_be_registration
-def configure_requests(node, **kwargs):
-    access_requests_enabled = request.get_json().get('accessRequestsEnabled')
-    auth = kwargs.get('auth', None)
-    node.set_access_requests_enabled(access_requests_enabled, auth, save=True)
-    return {'access_requests_enabled': access_requests_enabled}, 200
-
-
 ##############################################################################
 # View Project
 ##############################################################################
@@ -523,45 +445,6 @@ def token_action(auth, node, **kwargs):
     return redirect(node.url)
 
 
-# Reorder components
-@must_be_valid_project
-@must_not_be_registration
-@must_have_permission(WRITE)
-def project_reorder_components(node, **kwargs):
-    """Reorders the components in a project's component list.
-
-    :param-json list new_list: List of strings that include node GUIDs.
-    """
-    ordered_guids = request.get_json().get('new_list', [])
-    node_relations = (
-        node.node_relations
-        .select_related('child')
-        .filter(child__is_deleted=False)
-    )
-    deleted_node_relation_ids = list(
-        node.node_relations.select_related('child')
-        .filter(child__is_deleted=True)
-        .values_list('pk', flat=True)
-    )
-
-    if len(ordered_guids) > len(node_relations):
-        raise HTTPError(http_status.HTTP_400_BAD_REQUEST, data=dict(message_long='Too many node IDs'))
-
-    # Ordered NodeRelation pks, sorted according the order of guids passed in the request payload
-    new_node_relation_ids = [
-        each.id for each in sorted(node_relations,
-                                   key=lambda nr: ordered_guids.index(nr.child._id))
-    ]
-
-    if len(node_relations) == len(ordered_guids):
-        node.set_noderelation_order(new_node_relation_ids + deleted_node_relation_ids)
-        node.save()
-        return {'nodes': ordered_guids}
-
-    logger.error('Got invalid node list in reorder components')
-    raise HTTPError(http_status.HTTP_400_BAD_REQUEST)
-
-
 @must_be_valid_project
 @must_be_contributor_or_public
 @must_not_be_retracted_registration
@@ -650,35 +533,6 @@ def component_remove(auth, node, **kwargs):
     return {
         'url': redirect_url,
     }
-
-
-@must_be_valid_project
-@must_have_permission(ADMIN)
-def remove_private_link(*args, **kwargs):
-    link_id = request.json['private_link_id']
-
-    try:
-        link = PrivateLink.objects.get(_id=link_id)
-    except PrivateLink.DoesNotExist:
-        raise HTTPError(http_status.HTTP_404_NOT_FOUND)
-
-    link.is_deleted = True
-    link.deleted = timezone.now()
-    link.save()
-
-    for node in link.nodes.all():
-        log_dict = {
-            'project': node.parent_id,
-            'node': node._id,
-            'user': kwargs.get('auth').user._id,
-            'anonymous_link': link.anonymous,
-        }
-
-        node.add_log(
-            NodeLog.VIEW_ONLY_LINK_REMOVED,
-            log_dict,
-            auth=kwargs.get('auth', None)
-        )
 
 
 # TODO: Split into separate functions
@@ -970,69 +824,6 @@ def serialize_preprints(node, user, latest_only=False):
     ]
 
 
-def serialize_children(child_list, nested, indent=0):
-    """
-    Returns the serialized representation of a list of child nodes.
-
-    This is a helper function for _get_children and as such it does not
-    redundantly check permissions.
-    """
-    results = []
-    for child in child_list:
-        results.append({
-            'id': child._id,
-            'title': child.title,
-            'is_public': child.is_public,
-            'parent_id': child.parentnode_id,
-            'indent': indent
-        })
-        if child._id in nested.keys():
-            results.extend(serialize_children(nested.get(child._id), nested, indent + 1))
-    return results
-
-
-def _get_children(node, auth):
-    """
-    Returns the serialized representation of the given node and all of its children
-    for which the given user has ADMIN permission.
-    """
-    parent_node_sqs = NodeRelation.objects.filter(child=OuterRef('pk'), is_node_link=False).values('parent__guids___id')
-    children = (Node.objects.get_children(node)
-                .filter(is_deleted=False)
-                .annotate(parentnode_id=Subquery(parent_node_sqs[:1])))
-    admin_children = Node.objects.get_nodes_for_user(auth.user, ADMIN_NODE, children)
-
-    nested = defaultdict(list)
-    for child in admin_children:
-        nested[child.parentnode_id].append(child)
-
-    return serialize_children(nested[node._id], nested)
-
-
-@must_be_valid_project
-@must_have_permission(ADMIN)
-def private_link_table(node, **kwargs):
-    data = {
-        'node': {
-            'absolute_url': node.absolute_url,
-            'private_links': [x.to_json() for x in node.private_links_active],
-        }
-    }
-    return data
-
-
-@collect_auth
-@must_be_valid_project
-@must_have_permission(ADMIN)
-def get_editable_children(auth, node, **kwargs):
-    children = _get_children(node, auth)
-
-    return {
-        'node': {'id': node._id, 'title': node.title, 'is_public': node.is_public},
-        'children': children,
-    }
-
-
 @must_be_valid_project
 def get_recent_logs(node, **kwargs):
     logs = list(reversed(node.logs._to_primary_keys()))[:3]
@@ -1170,62 +961,6 @@ def get_node_tree(auth, **kwargs):
     node = kwargs.get('node') or kwargs['project']
     tree = node_child_tree(auth.user, node)
     return tree
-
-
-@must_be_valid_project
-@must_have_permission(ADMIN)
-def project_generate_private_link_post(auth, node, **kwargs):
-    """ create a new private link object and add it to the node and its selected children"""
-
-    node_ids = request.json.get('node_ids', [])
-    name = request.json.get('name', '')
-
-    anonymous = request.json.get('anonymous', False)
-
-    if node._id not in node_ids:
-        node_ids.insert(0, node._id)
-
-    nodes = [AbstractNode.load(node_id) for node_id in node_ids]
-
-    try:
-        new_link = new_private_link(
-            name=name, user=auth.user, nodes=nodes, anonymous=anonymous
-        )
-    except ValidationError as e:
-        raise HTTPError(
-            http_status.HTTP_400_BAD_REQUEST,
-            data=dict(message_long=str(e))
-        )
-
-    return new_link
-
-
-@must_be_valid_project
-@must_have_permission(ADMIN)
-def project_private_link_edit(auth, **kwargs):
-    name = request.json.get('value', '')
-    try:
-        validate_title(name)
-    except ValidationError as e:
-        message = 'Invalid link name.' if e.message == 'Invalid title.' else e.message
-        raise HTTPError(
-            http_status.HTTP_400_BAD_REQUEST,
-            data=dict(message_long=message)
-        )
-
-    private_link_id = request.json.get('pk', '')
-    private_link = PrivateLink.load(private_link_id)
-
-    if private_link:
-        new_name = strip_html(name)
-        private_link.name = new_name
-        private_link.save()
-        return new_name
-    else:
-        raise HTTPError(
-            http_status.HTTP_400_BAD_REQUEST,
-            data=dict(message_long='View-only link not found.')
-        )
 
 
 def _add_pointers(node, pointers, auth):

@@ -1,5 +1,4 @@
 from rest_framework import status as http_status
-import itertools
 
 from flask import request
 
@@ -12,15 +11,12 @@ from osf.exceptions import NodeStateError
 from website.project.decorators import (
     must_be_valid_project, must_be_contributor_or_public,
     must_have_permission, must_be_contributor_and_not_group_member,
-    must_not_be_registration,
     must_not_be_retracted_registration
 )
 from osf.models import Identifier, RegistrationSchema
 from website.project.utils import serialize_node
 from osf.utils.permissions import ADMIN
-from website import language
 from website.project.metadata.schemas import _id_to_name
-from website import util
 from website.project.metadata.utils import serialize_meta_schema
 from website.project.model import has_anonymous_link
 
@@ -143,65 +139,6 @@ def node_register_template_page(auth, node, metaschema_id, **kwargs):
             id='redirected_to_registrations',
         )
         return redirect(node.web_url_for('node_registrations', view=kwargs.get('template'), _guid=True))
-
-@must_be_valid_project  # returns project
-@must_have_permission(ADMIN)
-@must_be_contributor_and_not_group_member
-@must_not_be_registration
-def project_before_register(auth, node, **kwargs):
-    """Returns prompt informing user that addons, if any, won't be registered."""
-    # TODO: Avoid generating HTML code in Python; all HTML should be in display layer
-    messages = {
-        'full': {
-            'addons': set(),
-            'message': 'The content and version history of <strong>{0}</strong> will be copied to the registration.',
-        },
-        'partial': {
-            'addons': set(),
-            'message': 'The current version of the content in <strong>{0}</strong> will be copied to the registration, but version history will be lost.'
-        },
-        'none': {
-            'addons': set(),
-            'message': 'The contents of <strong>{0}</strong> cannot be registered at this time,  and will not be included as part of this registration.',
-        },
-    }
-    errors = {}
-
-    addon_set = [n.get_addons() for n in itertools.chain([node], node.get_descendants_recursive(primary_only=True))]
-    for addon in itertools.chain(*addon_set):
-        if not addon.complete:
-            continue
-        archive_errors = getattr(addon, 'archive_errors', None)
-        error = None
-        if archive_errors:
-            error = archive_errors()
-            if error:
-                errors[addon.config.short_name] = error
-                continue
-        name = addon.config.short_name
-        if name in settings.ADDONS_ARCHIVABLE:
-            messages[settings.ADDONS_ARCHIVABLE[name]]['addons'].add(addon.config.full_name)
-        else:
-            messages['none']['addons'].add(addon.config.full_name)
-    error_messages = list(errors.values())
-
-    prompts = [
-        m['message'].format(util.conjunct(m['addons']))
-        for m in messages.values() if m['addons']
-    ]
-
-    if node.has_pointers_recursive:
-        prompts.append(
-            language.BEFORE_REGISTER_HAS_POINTERS.format(
-                category=node.project_or_component
-            )
-        )
-
-    return {
-        'prompts': prompts,
-        'errors': error_messages
-    }
-
 
 def get_referent_by_identifier(category, value):
     """Look up identifier by `category` and `value` and redirect to its referent
